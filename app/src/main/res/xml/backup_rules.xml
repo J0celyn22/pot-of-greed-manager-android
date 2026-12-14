@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <!-- The card database and its images are downloaded again from the public sources: never back them up. -->
+    <exclude domain="file" path="carddata/" />
+</full-backup-content>

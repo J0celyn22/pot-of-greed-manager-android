@@ -1,0 +1,194 @@
+import io.github.j0celyn22.potofgreedmanager.carddata.CardCatalog
+import io.github.j0celyn22.potofgreedmanager.carddata.source.CardIndexBuilder
+import io.github.j0celyn22.potofgreedmanager.carddata.source.CardInfoReader
+import io.github.j0celyn22.potofgreedmanager.carddata.source.IndexCatalog
+import io.github.j0celyn22.potofgreedmanager.carddata.source.NameIndexReader
+import io.github.j0celyn22.potofgreedmanager.display.BoxHitTest
+import io.github.j0celyn22.potofgreedmanager.display.BoxMarks
+import io.github.j0celyn22.potofgreedmanager.display.CardSheet
+import io.github.j0celyn22.potofgreedmanager.display.DisplaySettings
+import io.github.j0celyn22.potofgreedmanager.display.IdentifiedCard
+import io.github.j0celyn22.potofgreedmanager.display.MarkKind
+import io.github.j0celyn22.potofgreedmanager.display.NothingYet
+import io.github.j0celyn22.potofgreedmanager.display.ResultSession
+import io.github.j0celyn22.potofgreedmanager.display.ResultSheetBuilder
+import io.github.j0celyn22.potofgreedmanager.display.SessionState
+import io.github.j0celyn22.potofgreedmanager.display.SheetKind
+import io.github.j0celyn22.potofgreedmanager.display.UnrecognisableCards
+import io.github.j0celyn22.potofgreedmanager.display.UncertainCard
+import io.github.j0celyn22.potofgreedmanager.display.UnsureCandidate
+import io.github.j0celyn22.potofgreedmanager.wanted.ValidationState
+import io.github.j0celyn22.potofgreedmanager.wanted.WantedListParser
+import java.io.File
+import java.io.StringReader
+import kotlin.system.exitProcess
+
+private var failures = 0
+private var checks = 0
+
+private fun check(name: String, condition: Boolean) {
+    checks++
+    if (!condition) {
+        failures++
+        println("FAIL: $name")
+    }
+}
+
+private fun card(trackId: Int, passcode: String, centerX: Float, centerY: Float): IdentifiedCard {
+    val corners = floatArrayOf(centerX - 50, centerY - 70, centerX + 50, centerY - 70, centerX + 50, centerY + 70, centerX - 50, centerY + 70)
+    return IdentifiedCard(trackId, passcode, "Label $passcode", 0.9f, corners)
+}
+
+/** A catalog built the way the phone builds its card database, from a few cards of cardinfo.json and name indexes. */
+private fun catalogOf(cardInfo: String, languages: List<String>, nameIndexes: Map<String, String>): CardCatalog {
+    val source = CardInfoReader.read(StringReader(cardInfo))
+    val indexes = nameIndexes.mapValues { NameIndexReader.read(StringReader(it.value)) }
+    return IndexCatalog(CardIndexBuilder.build(source, indexes, languages).index)
+}
+
+/** Usage: DisplayTest <list sample json> (tools/display_test/display_sample.json). The card data is built from a fixture below, no card pack. */
+fun main(arguments: Array<String>) {
+    val list = WantedListParser.parse(File(arguments[0]).readText())
+    val database = catalogOf(
+        "{\"data\":[{\"id\":46986414,\"name\":\"Dark Magician\",\"card_images\":[{\"id\":46986414},{\"id\":46986415},{\"id\":46986416}]}," +
+            "{\"id\":34541863,\"name\":\"\\\"A\\\" Cell Breeding Device\",\"card_images\":[{\"id\":34541863}]}," +
+            "{\"id\":89631139,\"name\":\"Blue-Eyes White Dragon\",\"card_images\":[{\"id\":89631139}]}]}",
+        listOf("en"),
+        mapOf("en" to "{}"),
+    )
+    val settings = DisplaySettings("fr", "en")
+
+    // --- catalog (built like the phone's card database) ---
+    check("catalog card count", database.cardCount == 3)
+    check("catalog languages", database.languages == listOf("en"))
+    check("english name", database.name("46986414", "en") == "Dark Magician")
+    check("name of an unknown language is null", database.name("46986414", "fr") == null)
+    check("passcode normalised", database.name("0046986414", "EN") == "Dark Magician")
+    check("three artworks in order", database.artworkImageIds("46986414") == listOf("46986414", "46986415", "46986416"))
+    check("unknown card has no artworks", database.artworkImageIds("1").isEmpty())
+
+    // --- names ---
+    val nothing = ResultSheetBuilder.build(SessionState(), list, ValidationState.EMPTY, database, settings)
+    check("nothing yet", nothing === NothingYet)
+    val uncertain = ResultSheetBuilder.build(SessionState(unsure = UnsureCandidate("Maybe Card", 3)), list, ValidationState.EMPTY, database, settings)
+    check("uncertain", uncertain is UncertainCard && uncertain.scorePercent == 3)
+
+    // --- two lines of one card, 3 artworks ---
+    var session = ResultSession.onFrame(SessionState(), listOf(card(1, "46986414", 300f, 200f)), null, 600, 400)
+    var sheet = ResultSheetBuilder.build(session, list, ValidationState.EMPTY, database, settings) as CardSheet
+    check("card is needed", sheet.kind == SheetKind.NEEDED && !sheet.stale)
+    check("primary name falls back to English", sheet.names.primary == "Dark Magician" && sheet.names.secondary == null)
+    check("two open lines", sheet.lines.size == 2 && sheet.selectedLine == 0)
+    check("first line: any artwork, rarity SR, shows artwork 1", sheet.selected!!.neededArtwork == null && sheet.largeImageId == "46986414")
+    check("any artwork: every artwork needed", (1..3).all { sheet.isArtworkNeeded(it) })
+    check("first line has no arrow back, has arrow forward", !sheet.canGoPrevious && sheet.canGoNext)
+    check("first line summary", sheet.selected!!.summary == "1/2 | SR")
+    check("origins info", sheet.selected!!.origins.all == listOf("Spellcasters > Main", "Spellcasters > Side") && sheet.selected!!.origins.hiddenCount == 0)
+    session = ResultSession.selectEntry(session, sheet.lines[1].entryIndex)
+    sheet = ResultSheetBuilder.build(session, list, ValidationState.EMPTY, database, settings) as CardSheet
+    check("second line: artwork 2 needed, shows its image", sheet.selected!!.neededArtwork == 2 && sheet.largeImageId == "46986415")
+    check("only artwork 2 is needed", !sheet.isArtworkNeeded(1) && sheet.isArtworkNeeded(2) && !sheet.isArtworkNeeded(3))
+    check("edition is emphasized", sheet.selected!!.details.any { it.value == "LOB-EN005" && it.emphasized })
+    check("second line summary shows every field", sheet.selected!!.summary == "2/2 | art #2 | EX | LOB-EN005")
+    check("last line: arrow back only", sheet.canGoPrevious && !sheet.canGoNext)
+
+    // --- validation moves to the next open line, then done ---
+    val secondEntry = list.entries.first { it.artwork == 2 }
+    var validation = ValidationState.EMPTY.withValidated(secondEntry)!!
+    sheet = ResultSheetBuilder.build(session, list, validation, database, settings) as CardSheet
+    check("a completed line leaves the arrows", sheet.lines.size == 1 && sheet.selected!!.neededArtwork == null)
+    val firstEntries = list.entries.filter { it.passcode == "46986414" && it.artwork == null }
+    validation = validation.withValidated(firstEntries[0])!!.withValidated(firstEntries[0])!!
+    sheet = ResultSheetBuilder.build(session, list, validation, database, settings) as CardSheet
+    check("every line validated is done", sheet.kind == SheetKind.DONE && sheet.lines.size == 2 && sheet.selected == null)
+    check("done card shows artwork 1", sheet.largeImageId == "46986414")
+
+    // --- a card with three lines: completing a line moves to the next open line after it ---
+    val threeLines = WantedListParser.parse(
+        "{\"format\":\"pot-of-greed-ouichelist-mobile\",\"format_version\":1,\"exported_at\":\"2026-12-05T00:00:00Z\",\"entries\":[" +
+            "{\"passcode\":\"777\",\"count\":1,\"rarity\":\"C\",\"status\":\"missing\"}," +
+            "{\"passcode\":\"777\",\"count\":1,\"rarity\":\"R\",\"status\":\"missing\"}," +
+            "{\"passcode\":\"777\",\"count\":1,\"rarity\":\"SR\",\"status\":\"missing\"}]}",
+    )
+    var threeSession = ResultSession.onFrame(SessionState(), listOf(card(1, "777", 300f, 200f)), null, 600, 400)
+    threeSession = ResultSession.selectEntry(threeSession, 1)
+    var threeValidation = ValidationState.EMPTY.withValidated(threeLines.entries[1])!!
+    var threeSheet = ResultSheetBuilder.build(threeSession, threeLines, threeValidation, null, settings) as CardSheet
+    check("middle line completed: the line after it is shown", threeSheet.lines.size == 2 && threeSheet.selected!!.entryIndex == 2)
+    threeSession = ResultSession.selectEntry(threeSession, 2)
+    threeValidation = threeValidation.withValidated(threeLines.entries[2])!!
+    threeSheet = ResultSheetBuilder.build(threeSession, threeLines, threeValidation, null, settings) as CardSheet
+    check("last line completed: back to the first open line", threeSheet.lines.size == 1 && threeSheet.selected!!.entryIndex == 0)
+
+    // --- substandard ---
+    session = ResultSession.onFrame(session, listOf(card(2, "34541863", 100f, 100f)), null, 600, 400)
+    sheet = ResultSheetBuilder.build(session, list, ValidationState.EMPTY, database, settings) as CardSheet
+    check("substandard line", sheet.selected!!.substandard && sheet.selected!!.remaining == 3)
+    check("substandard shows the owned copies", sheet.selected!!.details.any { it.label == "You own" && it.value.contains("condition PL, rarity C") })
+    check("new card resets the chosen line", session.selectedEntryIndex == null)
+
+    // --- not needed, no list, no card data ---
+    session = ResultSession.onFrame(session, listOf(card(3, "89631139", 100f, 100f)), null, 600, 400)
+    sheet = ResultSheetBuilder.build(session, list, ValidationState.EMPTY, database, settings) as CardSheet
+    check("any-artwork card with one image", sheet.kind == SheetKind.NEEDED && sheet.largeImageId == "89631139")
+    session = ResultSession.onFrame(session, listOf(card(4, "55555555", 100f, 100f)), null, 600, 400)
+    sheet = ResultSheetBuilder.build(session, list, ValidationState.EMPTY, database, settings) as CardSheet
+    check("not in the list", sheet.kind == SheetKind.NOT_NEEDED && sheet.largeImageId == null && sheet.names.primary == "Label 55555555")
+    sheet = ResultSheetBuilder.build(session, null, ValidationState.EMPTY, null, settings) as CardSheet
+    check("no list, no card data", sheet.kind == SheetKind.NO_LIST && sheet.artworkImageIds.isEmpty())
+    val frenchCatalog = catalogOf(
+        "{\"data\":[{\"id\":46986414,\"name\":\"Dark Magician\",\"card_images\":[{\"id\":1}],\"misc_info\":[{\"konami_id\":4000}]}]}",
+        listOf("en", "fr"),
+        mapOf("en" to "{\"Dark Magician\":[4000]}", "fr" to "{\"Magicien Sombre\":[4000]}"),
+    )
+    session = ResultSession.onFrame(session, listOf(card(5, "46986414", 100f, 100f)), null, 600, 400)
+    sheet = ResultSheetBuilder.build(session, list, ValidationState.EMPTY, frenchCatalog, settings) as CardSheet
+    check("two languages", sheet.names.primary == "Magicien Sombre" && sheet.names.secondary == "Dark Magician")
+    sheet = ResultSheetBuilder.build(session, list, ValidationState.EMPTY, frenchCatalog, DisplaySettings("fr", null)) as CardSheet
+    check("one language", sheet.names.secondary == null)
+    sheet = ResultSheetBuilder.build(session, list, ValidationState.EMPTY, frenchCatalog, DisplaySettings("fr", "fr")) as CardSheet
+    check("same language twice shows one name", sheet.names.secondary == null)
+
+    // --- persistence and selection ---
+    session = ResultSession.onFrame(SessionState(), listOf(card(1, "46986414", 300f, 200f), card(2, "34541863", 100f, 100f)), null, 600, 400)
+    check("nearest to the centre wins", session.currentTrackId == 1 && session.lastCard!!.passcode == "46986414")
+    session = ResultSession.selectTrack(session, 2, listOf(card(1, "46986414", 300f, 200f), card(2, "34541863", 100f, 100f)))
+    check("tapped card is shown", session.currentTrackId == 2 && session.selectedTrackId == 2)
+    session = ResultSession.onFrame(session, listOf(card(1, "46986414", 300f, 200f), card(2, "34541863", 101f, 100f)), null, 600, 400)
+    check("tapped card stays while in view", session.currentTrackId == 2)
+    session = ResultSession.onFrame(session, listOf(card(1, "46986414", 300f, 200f)), null, 600, 400)
+    check("tapped card left: back to the nearest", session.currentTrackId == 1 && session.selectedTrackId == null)
+    session = ResultSession.onFrame(session, emptyList(), UnsureCandidate("x", 2), 600, 400)
+    sheet = ResultSheetBuilder.build(session, list, ValidationState.EMPTY, database, settings) as CardSheet
+    check("empty view keeps the last card as last seen", sheet.stale && sheet.passcode == "46986414")
+    check("tap on an unidentified track changes nothing", ResultSession.selectTrack(session, 99, emptyList()) === session)
+
+    // --- marks and summary ---
+    val identified = listOf(
+        card(1, "46986414", 0f, 0f), card(2, "34541863", 0f, 0f), card(3, "55555555", 0f, 0f), card(4, "89631139", 0f, 0f),
+    )
+    val marks = BoxMarks.marksFor(identified, list, ValidationState.EMPTY)
+    check("needed mark counts all lines", marks[1]!!.kind == MarkKind.NEEDED && marks[1]!!.text == "x3")
+    check("substandard mark", marks[2]!!.kind == MarkKind.SUBSTANDARD && marks[2]!!.text == "sub")
+    check("not needed mark", marks[3]!!.kind == MarkKind.NOT_NEEDED && marks[3]!!.text == "no")
+    check("done mark", BoxMarks.markFor("46986414", list, validation).kind == MarkKind.DONE)
+    check("no list mark has no text", BoxMarks.markFor("1", null, ValidationState.EMPTY).text == "")
+    check("summary text", BoxMarks.summarize(marks.values).text() == "4 cards: 2 needed, 1 substandard, 1 not needed")
+
+    // --- wanted cards without classifier label ---
+    val labelsForTest = listOf("Dark-Magician-46986414", "Blue-Eyes-White-Dragon-89631139", "Two-Words-Name-0034541863")
+    check("cards without label are found", UnrecognisableCards.find(list, labelsForTest) == listOf("11901678", "22910685"))
+    check("labels not loaded: nothing reported", UnrecognisableCards.find(list, emptyList()).isEmpty() && UnrecognisableCards.find(null, labelsForTest).isEmpty())
+
+    // --- hit test ---
+    val box = card(7, "1", 100f, 100f)
+    check("point inside", BoxHitTest.contains(box.corners, 110f, 90f))
+    check("point outside", !BoxHitTest.contains(box.corners, 200f, 100f))
+    val overlapping = listOf(card(1, "1", 100f, 100f), card(2, "2", 140f, 100f))
+    check("overlap: nearest centre", BoxHitTest.trackAt(overlapping, 130f, 100f) == 2 && BoxHitTest.trackAt(overlapping, 500f, 5f) == null)
+
+    println("$checks checks, $failures failures")
+    if (failures > 0) {
+        exitProcess(1)
+    }
+}

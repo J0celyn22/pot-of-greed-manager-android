@@ -1,0 +1,17 @@
+{
+  "format": "pot-of-greed-ouichelist-mobile",
+  "format_version": 1,
+  "exported_at": "2026-12-05T10:00:00Z",
+  "skipped_without_passcode": 0,
+  "entries": [
+    { "passcode": "46986414", "print_code": null, "artwork": null, "count": 2, "condition": null, "rarity": "SR", "status": "missing",
+      "origins": [ { "collection": "Spellcasters", "deck": "Main" }, { "collection": "Spellcasters", "deck": "Side" } ] },
+    { "passcode": "46986414", "print_code": "LOB-EN005", "artwork": 2, "count": 1, "condition": "EX", "rarity": null, "status": "missing",
+      "origins": [ { "collection": "Spellcasters", "deck": null } ] },
+    { "passcode": "89631139", "print_code": null, "artwork": null, "count": 1, "condition": null, "rarity": null, "status": "missing", "origins": [] },
+    { "passcode": "11901678", "print_code": null, "artwork": null, "count": 1, "condition": null, "rarity": null, "status": "missing", "origins": [] },
+    { "passcode": "22910685", "print_code": null, "artwork": null, "count": 1, "condition": null, "rarity": null, "status": "missing", "origins": [] },
+    { "passcode": "34541863", "print_code": null, "artwork": null, "count": 3, "condition": "NM", "rarity": null, "status": "substandard",
+      "owned": [ { "condition": "PL", "rarity": "C" } ], "origins": [] }
+  ]
+}
