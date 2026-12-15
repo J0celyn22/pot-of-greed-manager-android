@@ -5,7 +5,7 @@ An Android app that uses the phone camera to recognize a Yu-Gi-Oh! card and tell
 > Unofficial fan project. Not affiliated with, endorsed by, or sponsored by Konami or any Yu-Gi-Oh! rights holder. See [Disclaimer](#disclaimer).
 
 <!-- TODO: add screenshots under docs/screenshots/ and keep or rename the paths below. -->
-![Scanner screen](docs/screenshots/scanner.png)
+![Scanner screen](docs/screenshots/scanner.jpg)
 ![Result sheet](docs/screenshots/result-sheet.png)
 
 ## What it does
