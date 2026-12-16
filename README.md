@@ -6,9 +6,11 @@ An Android app that uses the phone camera to recognize a Yu-Gi-Oh! card and tell
 
 <!-- Add screenshots under docs/screenshots/ and keep or rename the paths below. -->
 <p align="center">
-  <img src="docs/screenshots/scanner.png" alt="Scanner screen" width="260">
+  <img src="docs/screenshots/scanner.jpg" alt="Scanner screen" width="260">
+
+<img src="docs/screenshots/scanner-multiple-artworks.jpg" alt="Scanner screen with a card with multiple artworks" width="260">
   &nbsp;&nbsp;
-  <img src="docs/screenshots/result-sheet.png" alt="Result sheet" width="260">
+  <img src="docs/screenshots/card-details.png" alt="Card details" width="260">
 </p>
 
 ## What it does
