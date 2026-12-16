@@ -10,7 +10,7 @@ An Android app that uses the phone camera to recognize a Yu-Gi-Oh! card and tell
 
 <img src="docs/screenshots/scanner-multiple-artworks.jpg" alt="Scanner screen with a card with multiple artworks" width="260">
   &nbsp;&nbsp;
-  <img src="docs/screenshots/card-details.png" alt="Card details" width="260">
+  <img src="docs/screenshots/card-details.jpg" alt="Card details" width="260">
 </p>
 
 ## What it does
