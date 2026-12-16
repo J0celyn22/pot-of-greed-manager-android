@@ -1,6 +1,6 @@
 # Mobile display (result sheet and card data)
 
-Status: DRAFT 5, 12/12/2026. Decisions of the design discussion (roadmap 06/12/2026, V1 Android app), revised for the owner's decisions of
+Status: DRAFT 6, 13/12/2026 (DRAFT 5 plus: the new card data validated on the owner's phone, first-download question, build, names in two languages, images). Decisions of the design discussion (roadmap 06/12/2026, V1 Android app), revised for the owner's decisions of
 11-12/12/2026: **no card pack from the Desktop** (`[S4-77]`), the phone builds its own card database, and it reads the **compact OuicheList**
 `OuicheListCompact.txt` (`[S4-81]`). Version 4 of the app (`display_delivery_4_cumulative`) was built and run by the owner on the Redmi Note 13 Pro+
 **without a card pack**: the sheet, marks, arrows, Single/Binder and Settings work, small interface tweaks are expected. Everything involving card images
@@ -24,8 +24,7 @@ Boxes: colour + text mark by status (never colour alone): `x2` needed (green), `
 Tapping an identified box shows that card in the sheet. By default the shown card is the identified one nearest to the frame centre.
 The last identified card stays in the sheet, dimmed with "last seen", until another card is identified (all modes). Validate still works on it.
 
-Top bar: camera switch, Live/Scan, Scan now (Scan mode), Single/Binder, Import (the compact OuicheList; the JSON export is still accepted until the
-compact reader is validated on the phone), Settings. A line under it shows the notices (models loading, import progress/result/failure, card data
+Top bar: camera switch, Live/Scan, Scan now (Scan mode), Single/Binder, Import (the compact OuicheList), Settings. A line under it shows the notices (models loading, import progress/result/failure, card data
 updating or failed, list older than the card data); import notices stay while the work runs.
 App icon: the Desktop's picture (`WokOfGreedSpirit.jpg`), the whole picture on the 72 dp area an adaptive icon shows, blurred copy behind it.
 Settings: card name languages (up to 2), **Card data** (date, state, "Update now", number of cards that could not be joined, "download all images", the switch "Also use mobile data for card data", off by default; the first download shows a warning with "Download now" / "Later"),
@@ -37,7 +36,7 @@ Settings: card name languages (up to 2), **Card data** (date, state, "Update now
 2. **Needed zone** (state NEEDED): large image of the needed artwork of the current line (artwork 1 when the line accepts any artwork),
    ‹ › arrows and a horizontal swipe on this zone move between the lines that still have copies to validate (done lines are skipped;
    arrows hidden with one line, dimmed at the ends). Next to the image: every non-empty field of the line: condition (`NM or better`), rarity, artwork `#N`.
-   **Not in V1 with the compact file:** the edition (the compact file keeps the print code only when the card has no pass code), the origins, and the owned
+   The **edition** is shown when the compact file carries it (optional fourth field, written by the Desktop only when a specific edition is required; decided 13/12). **Not in V1 with the compact file:** the origins and the owned
    copies of an upgrade line ("you own"). The sheet code keeps these fields; they come back when the phone reads the detailed OuicheList (`OuicheList.txt`).
 3. **Artwork row** (card has 2+ artworks): small images of all artworks, those the line accepts have an accent border. It scrolls
    horizontally and takes the swipe first. Tapping the large image or an artwork opens a full-screen viewer (arrows or swipe through
@@ -71,7 +70,7 @@ Not in V1: candidate list (top 3) for an uncertain identification, detection of 
 
 ## 4. Logic placement
 
-Pure Kotlin (no `android.*`, tested on the JVM): `wanted/` (compact reader `CompactListParser`, `CompactListConverter`; JSON reader kept for now),
+Pure Kotlin (no `android.*`, tested on the JVM): `wanted/` (compact reader `CompactListParser`, `CompactListConverter`, `WantedListReader`; the JSON reader is removed),
 `carddata/` (the card database builder, streaming JSON reader, indexes, update decision, `CodeResolver` implementation), `display/` (session, sheet builder,
 marks, hit test, settings). Android: the downloader and the file storage under `files/carddata/` (`HttpURLConnection`, background work), `CardImages`,
 `ResultSheetUi`, `SettingsDialog`, `ScannerScreen`, `ScannerController`. `ZipCardPack`, `CardPackStore` and `PackCompatibility` are removed with the pack.
@@ -83,7 +82,7 @@ marks, hit test, settings). Android: the downloader and the file storage under `
 `OuicheListCompact.txt` is written by the Desktop (`ouichelist.md`, "Saved files: grammar", `[S4-80]`): first line `#OuicheList compact format 2`, sections `#missing`
 (cards still to get) and `#upgrade` (owned but below the required quality), one line per distinct card `[Nx]code[,*N][|condition|rarity]`. It is moved to
 the phone by hand, like the previous export (the Desktop writes it as `.txt`). The reader (`CompactListParser`, spec in the header of the file's code) refuses the whole file
-when the first line is not the format line or the version is not 2; ignores blank lines, a BOM and unknown `#` lines; reports a line it cannot read.
+when the first line is not the format line or its number is not readable; formats 2 (`#missing` / `#upgrade`) and 3 (`#Missing` / `#Upgrade`, Desktop `[S4-90]`, 15/12/2026) are known and read the same way (section names are matched without regard to case); a file of a **newer** format is read as format 3 and the import message carries a warning (the number is to disappear); ignores blank lines, a BOM and unknown `#` lines; reports a line it cannot read.
 A new import replaces the previous list entirely.
 
 Mapping to the sheet:
@@ -96,8 +95,9 @@ Mapping to the sheet:
 | `code` other | a print code: pass code found through the print code table (complete, built with the database, no network: `mobile-card-database.md` section 3); unknown or raw text (`null`) = unresolved line (section 3) |
 | `,*N` | artwork N = the N-th entry of the card's artwork list in the phone's database (parity with the Desktop: `mobile-card-database.md` section 4) |
 | `|condition|rarity` | condition (`that or better`, codes of `CardCondition`), rarity (exact) |
+| `|condition|rarity|printcode` | the edition required (shown as text, emphasised; the scanner does not check it) |
 
-Lost compared with the JSON export (`mobile-export.md`): `print_code`, `origins`, `owned`, `exported_at`, `skipped_without_passcode`, `card_data_version`. The list date shown to the user is the
+The JSON export of `mobile-export.md` is **no longer read** (removed from the phone 13/12; the Desktop retires it). Not in the compact file: `origins`, `owned`, `exported_at`, `skipped_without_passcode`, `card_data_version` (the edition comes back as the fourth field). The list date shown to the user is the
 file's modification date; the Desktop's card data date is not in the file (request in `mobile-card-database.md` section 4).
 
 **Working assumption until the owner confirms (question of 12/12, option (a)):** V1 shows no origin and no owned copies. Origins and "you own" come back
@@ -116,7 +116,7 @@ Requirements of the display on that database:
 ## 6. Open points
 
 - **Origin and owned copies in V1**: dropped (see 5.1), to confirm with the owner.
-- **Compact file loses the edition** when the card has a pass code: a wanted edition is no longer shown; to decide with the Desktop whether the compact file may carry it (the file is also meant for shops).
+- **Edition in the compact file: decided 13/12** (optional fourth field, only when a specific edition is required); until the Desktop writes it, no edition is shown.
 - **Which artwork is on the table**: the classifier cannot tell artworks apart (`label_check.py`, 05/12/2026: 13,968 labels, 13,961 distinct
   passcodes, all main card ids, none an alternate-artwork id). Only 125 of 14,711 cards have several artworks (172 extra images). A second step
   comparing the scanned crop with the identified card's own artworks is possible but unproven; if it works, the sheet shows "looks like #2:

@@ -16,6 +16,8 @@ class CompactLine(
     val artwork: Int?,
     val condition: String?,
     val rarity: String?,
+    /** The edition required (`LOB-EN005`), written only when a specific one was asked for. */
+    val printCode: String?,
 )
 
 /** A card line that could not be read. The text is kept, so the problem can be shown and nothing is lost silently. */
@@ -30,18 +32,23 @@ class CompactList(
     val lines: List<CompactLine>,
     val problems: List<CompactProblem>,
     val ignoredDirectives: List<String>,
+    /** Things the person should know: for example that the file is of a newer format than this app knows. */
+    val warnings: List<String> = emptyList(),
 )
 
 /**
  * Reads OuicheListCompact.txt, format 2 (docs/spec/ouichelist.md, "Saved files: grammar"):
  * first line `#OuicheList compact format 2`, sections `#missing` and `#upgrade`, one line per distinct card:
- * `[Nx]code[,*N][|condition|rarity]`.
+ * `[Nx]code[,*N][|condition|rarity[|printcode]]`.
  *
- * The whole file is refused (WantedListException) when the first line is not the format line or the version is not
- * supported. A card line that cannot be read does not stop the reading: it is returned in problems.
+ * The whole file is refused (WantedListException) when the first line is not the format line, when the number is not readable or is below OLDEST_VERSION. A file of a
+ * **newer** format than LATEST_KNOWN_VERSION is read as that format and returned with a warning (the Desktop adds optional fields without breaking old readers; a line that
+ * cannot be read is still reported, never dropped). A card line that cannot be read does not stop the reading: it is returned in problems.
  */
 object CompactListParser {
-    const val SUPPORTED_VERSION = 2
+    /** Formats read without a warning: 2 (sections `#missing` / `#upgrade`) and 3 (`#Missing` / `#Upgrade`, S4-90). The line grammar is the same. */
+    const val OLDEST_VERSION = 2
+    const val LATEST_KNOWN_VERSION = 3
     private const val FORMAT_PREFIX = "#OuicheList compact format "
     private const val MAXIMUM_ARTWORK = 99
     private const val BYTE_ORDER_MARK = '\uFEFF'
@@ -61,10 +68,11 @@ object CompactListParser {
         }
         val version = formatLine.removePrefix(FORMAT_PREFIX).trim().toIntOrNull()
             ?: throw WantedListException("the format number of the compact OuicheList is not readable")
-        if (version > SUPPORTED_VERSION) {
-            throw WantedListException("compact OuicheList format $version is newer than this app supports ($SUPPORTED_VERSION): update the app")
+        val warnings = ArrayList<String>()
+        if (version > LATEST_KNOWN_VERSION) {
+            warnings.add("the file is of format $version, newer than the format $LATEST_KNOWN_VERSION this app knows: it was read as format $LATEST_KNOWN_VERSION, check the list")
         }
-        if (version < SUPPORTED_VERSION) {
+        if (version < OLDEST_VERSION) {
             throw WantedListException("compact OuicheList format $version is not supported")
         }
 
@@ -97,7 +105,7 @@ object CompactListParser {
                 problems.add(CompactProblem(lineNumber, trimmed, result.problem ?: "unreadable line"))
             }
         }
-        return CompactList(version, lines, problems, ignoredDirectives)
+        return CompactList(version, lines, problems, ignoredDirectives, warnings)
     }
 
     private class LineResult(val line: CompactLine?, val problem: String?)
@@ -138,6 +146,7 @@ object CompactListParser {
         }
         val condition = fields.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
         val rarity = fields.getOrNull(2)?.trim()?.takeIf { it.isNotEmpty() }
-        return LineResult(CompactLine(lineNumber, section, count, code, artwork, condition, rarity), null)
+        val printCode = fields.getOrNull(3)?.trim()?.takeIf { it.isNotEmpty() }
+        return LineResult(CompactLine(lineNumber, section, count, code, artwork, condition, rarity, printCode), null)
     }
 }

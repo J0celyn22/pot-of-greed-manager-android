@@ -37,7 +37,7 @@ object CompactListConverter {
                     count = line.count,
                     condition = line.condition,
                     rarity = line.rarity,
-                    printCode = null,
+                    printCode = line.printCode,
                     status = if (line.section == CompactSection.MISSING) WantedStatus.MISSING else WantedStatus.SUBSTANDARD,
                     origins = emptyList(),
                     ownedCopies = emptyList(),
@@ -48,22 +48,22 @@ object CompactListConverter {
             exportedAt = exportedAt,
             entries = entries,
             skippedEntries = compact.problems.size,
-            skippedAtExport = 0,
             unresolved = unresolved,
             problems = compact.problems,
+            notes = compact.warnings,
         )
     }
 
     private fun passcodeOf(code: String, resolver: CodeResolver?): String? {
         if (code.all { it in '0'..'9' }) {
-            val normalised = WantedListParser.normalizePasscode(code)
+            val normalised = Passcodes.normalize(code)
             if (normalised == "0") {
                 return null
             }
-            return resolver?.passcodeFor(normalised)?.let { WantedListParser.normalizePasscode(it) } ?: normalised
+            return resolver?.passcodeFor(normalised)?.let { Passcodes.normalize(it) } ?: normalised
         }
         val resolved = resolver?.passcodeFor(code) ?: return null
-        val normalised = WantedListParser.normalizePasscode(resolved)
+        val normalised = Passcodes.normalize(resolved)
         return if (normalised.isNotEmpty() && normalised.all { it in '0'..'9' } && normalised != "0") normalised else null
     }
 }

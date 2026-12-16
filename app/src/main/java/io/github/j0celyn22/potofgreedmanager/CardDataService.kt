@@ -108,6 +108,28 @@ class CardDataService(private val context: Context) {
         return UpdateGate.allows(connection(), settings(), meteredAllowedOnce)
     }
 
+    /**
+     * Deletes the ZIP of the abandoned card pack (`card_pack.zip`, its `.tmp`, and the copy put by hand in the app's external files folder). The pack was
+     * about 2 GB and nothing reads it any more. Only these exact file names are touched. Returns the number of bytes freed.
+     */
+    fun removeLegacyPack(): Long {
+        var freed = 0L
+        val candidates = listOfNotNull(
+            File(context.filesDir, "card_pack.zip"),
+            File(context.filesDir, "card_pack.zip.tmp"),
+            context.getExternalFilesDir(null)?.let { File(it, "card_pack.zip") },
+        )
+        for (file in candidates) {
+            if (file.isFile) {
+                val size = file.length()
+                if (file.delete()) {
+                    freed += size
+                }
+            }
+        }
+        return freed
+    }
+
     // ── What the display uses ────────────────────────────────────────────────
 
     /** The stored index (no network, no parsing of cardinfo), or null when the database was never built. */

@@ -48,6 +48,13 @@ fun main(arguments: Array<String>) {
     check("grammar: missing section", grammar.lines[0].section == CompactSection.MISSING)
     check("grammar: line numbers", grammar.lines[0].lineNumber == 3 && grammar.lines[7].lineNumber == 11)
 
+    // The edition (print code) is the optional fourth field
+    val edition = CompactListParser.parse(HEADER + "#missing\n2x34567890,*2|NM|R|LOB-EN005\n45678901|||LOB-EN006\n56789012|EX|\n67890123|EX|R|\n")
+    check("edition: fourth field read", edition.lines[0].printCode == "LOB-EN005" && edition.lines[0].condition == "NM" && edition.lines[0].rarity == "R" && edition.lines[0].artwork == 2)
+    check("edition: alone", edition.lines[1].printCode == "LOB-EN006" && edition.lines[1].condition == null && edition.lines[1].rarity == null)
+    check("edition: absent or empty means any edition", edition.lines[2].printCode == null && edition.lines[3].printCode == null && edition.problems.isEmpty())
+    check("edition: reaches the entry", CompactListConverter.toWantedList(edition, "", null).entries[0].printCode == "LOB-EN005")
+
     // Print codes, raw codes, the multiplier cannot be confused with a code
     val codes = CompactListParser.parse(HEADER + "#missing\n15AX-JPY01\n2x15AX-JPY01,*2|NM|R\nLOB-EN005\n20xnull\nx123\n")
     check("codes: print code with digits first", codes.lines[0].code == "15AX-JPY01" && codes.lines[0].count == 1)
@@ -87,7 +94,12 @@ fun main(arguments: Array<String>) {
     check("refused: empty file", refused("") != null && refused("\n \n") != null)
     check("refused: JSON file", refused("{\"format\":\"pot-of-greed-ouichelist-mobile\"}") != null)
     check("refused: detailed file", refused("#OuicheList format 2\n===Collection====\n") != null)
-    check("refused: newer version says update", refused("#OuicheList compact format 3\n")?.contains("update the app") == true)
+    val newer = CompactListParser.parse("#OuicheList compact format 4\n#missing\n2x12345678|NM|R|LOB-EN005\n")
+    check("newer format: read as the known one, with a warning", refused("#OuicheList compact format 4\n") == null && newer.warnings.size == 1 && newer.warnings[0].contains("format 4") && newer.lines.size == 1 && newer.lines[0].printCode == "LOB-EN005")
+    val desktopThree = CompactListParser.parse("#OuicheList compact format 3\n#Missing\n12345678\n3x23456789,*2|NM|R\n#Upgrade\n2x34567890|PL|C\n")
+    check("format 3 (Desktop, S4-90): capitalised sections, no warning", desktopThree.warnings.isEmpty() && desktopThree.lines.map { it.section } == listOf(CompactSection.MISSING, CompactSection.MISSING, CompactSection.UPGRADE) && desktopThree.lines[1].count == 3 && desktopThree.lines[1].artwork == 2 && desktopThree.problems.isEmpty() && desktopThree.ignoredDirectives.isEmpty())
+    check("newer format: the warning reaches the list", CompactListConverter.toWantedList(newer, "", null).notes == newer.warnings)
+    check("known format: no warning", CompactListParser.parse(HEADER + "#missing\n1\n").warnings.isEmpty())
     check("refused: version 1", refused("#OuicheList compact format 1\n") != null)
     check("refused: version not a number", refused("#OuicheList compact format two\n") != null)
 
@@ -123,7 +135,7 @@ fun main(arguments: Array<String>) {
     val json = "{\"format\":\"pot-of-greed-ouichelist-mobile\",\"format_version\":1,\"exported_at\":\"2026-12-12T00:00:00Z\",\"entries\":[{\"passcode\":\"123\",\"count\":2,\"status\":\"missing\"}]}"
     check("reader: compact file recognised, with and without BOM", WantedListReader.isCompact(HEADER + "#missing\n1\n") && WantedListReader.isCompact("\uFEFF\n" + HEADER) && !WantedListReader.isCompact(json))
     check("reader: compact file read, date given by the caller", WantedListReader.parse(HEADER + "#missing\n2x123\n", null, "2026-12-12").let { it.entries.size == 1 && it.exportedAt == "2026-12-12" && it.totalCopies() == 2 })
-    check("reader: JSON export still read", WantedListReader.parse(json, null, "ignored").let { it.entries.size == 1 && it.exportedAt == "2026-12-12T00:00:00Z" })
+    check("reader: the old JSON export is no longer read", try { WantedListReader.parse(json, null, ""); false } catch (error: WantedListException) { true })
     check("reader: neither format is refused", try { WantedListReader.parse("hello", null, ""); false } catch (error: WantedListException) { true })
 
     // The real file written by the Desktop (optional argument)

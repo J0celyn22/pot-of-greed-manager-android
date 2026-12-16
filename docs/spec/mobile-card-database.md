@@ -1,6 +1,6 @@
 # Mobile card database (built on the phone from the downloaded sources)
 
-Status: DRAFT 4, 12/12/2026 (DRAFT 3 plus the first real run, the owner's correction about `misc=yes`, files kept until invalidated, and the facts of a complete database; DRAFT 3 = DRAFT 2 plus the owner's answers of the second 12/12 round: the database is **complete from the first build** (no lazy repair), `checkDBVer.php` gives the cardinfo version, a downloaded cardinfo is used at once, and a SQLite store is proposed in section 13). Written by the Mobile conversation from the Desktop code in `master` (`addresses.json`,
+Status: DRAFT 5, 13/12/2026 (validated on the owner's phone: first-download question, build of about 5 minutes with the screen off, names in two languages and images; user data 2.15 GB of which a leftover old pack is suspected, see section 5). DRAFT 4, 12/12/2026 (DRAFT 3 plus the first real run, the owner's correction about `misc=yes`, files kept until invalidated, and the facts of a complete database; DRAFT 3 = DRAFT 2 plus the owner's answers of the second 12/12 round: the database is **complete from the first build** (no lazy repair), `checkDBVer.php` gives the cardinfo version, a downloaded cardinfo is used at once, and a SQLite store is proposed in section 13). Written by the Mobile conversation from the Desktop code in `master` (`addresses.json`,
 `DataBaseUpdate`, `FileFetcher`, `CardDatabaseManager`, `KonamiIdToNames`, `PrintCodeToKonamiId`, `Database.createAllCardsList`,
 `CardFactory`). Replaces the card pack of `mobile-display.md` DRAFT 4 (`[S4-77]`). Nothing here was run on a phone.
 Marks: `[VERIFY]` = a fact about an online source that the author could not fetch from his environment (the owner can check it
@@ -122,13 +122,18 @@ The Desktop file that carries the number is the compact file: `code,*N`.
 | Path | Content | Size |
 | --- | --- | --- |
 | `source/cardinfo.json` + `cardinfo.meta` | S1 as downloaded, with the date and the HTTP validators (`ETag`, `Last-Modified`) | 20.5 MB on the Desktop (owner, 12/12); never loaded as a tree (section 6) |
-| `source/names/<lang>.json` | S2: the languages chosen in Settings plus English (the Desktop has `en`, `fr`, `ja` so far) | about 4 MB for 8 languages (estimate of 06/12, `[MEASURE]`) |
+| `source/names/<lang>.json` | S2: all 8 languages (`CardDataConfig.languages`; the Desktop has `en`, `fr`, `ja` so far) | about 4 MB for 8 languages (estimate of 06/12, `[MEASURE]`) |
 | `source/printcode/_sets.txt`, `source/printcode/<setcode>.json` | S3, **all of them** (4,392 on the Desktop, read into the print code table; with the SQLite store of section 13 only rows are kept) | `[MEASURE]` |
 | `source/konami_answers` | pass code answered by `cardinfo.php?konami_id=` for each Konami ID no card reached, kept for good | KB |
 | `source/revision.txt` | last S6 revision seen | bytes |
-| `index/carddb.<buildId>.bin` (or text, `[CONFIRM]`) | the built index (section 6) | a few MB, `[MEASURE]` |
+| `carddata.db` (SQLite, section 13) | the built index, the print code table, the Konami answers, the "not found" answers, the card facts | `[MEASURE]` |
 | `images/small/<imageId>.jpg`, `images/full/<imageId>.jpg` | downloaded images (section 7) | see below |
 | `images/missing.txt` | image ids answered 404, with the epoch (not asked again while the epoch is the same) | KB |
+
+**Size to expect:** the database file (about 20 to 60 MB with the facts and 256,000 print codes), the three cardinfo files (tens of MB each), the name indexes (about 4 MB) and the images: the full image of the needed artwork of
+each list line is about 160 KB, so about 330 MB for 2,000 lines, plus small images. That is **about 0.5 GB**. The owner measured 2.15 GB of user data on 13/12: the difference is most probably the ZIP of the abandoned card pack
+(`card_pack.zip`, about 2 GB, in the app's files folder or pushed by hand into its external files folder). `CardDataService.removeLegacyPack()` deletes exactly these files once, at start, and the notice line says how many MB were freed.
+Afterwards the figure should be about 0.5 GB; a figure that stays near 2 GB would mean something else (to investigate: the `carddata/images` folder size).
 
 Everything is written to a temporary name and renamed when complete. A file that does not look like what was asked (HTML error or rate-limit page
 instead of JSON, empty file) is refused and the old one stays (the Desktop's `isPlausibleContent` does the same check).
@@ -168,12 +173,12 @@ so that the next start does not parse S1 again.
      in the background, resumable;
   2. the **small** image of every other artwork of those cards (the artwork row), then on demand;
   3. any other card (scanned but not in the list): on demand when it is shown, then kept.
-  Option in Settings `[CONFIRM]`: "download all images" (the owner has more than 2 GB free; the full set is about 2.4 GB).
+  Option "download all images" (the full set is about 2.4 GB): **not built**, to add if wanted.
 - Small images: S1 `card_images[].image_url_small` (present, checked by the owner 12/12); if absent, the app shrinks the full image after download.
 - Rate: the Desktop has **no per-second limit**: `FileFetcher` uses a semaphore of 20, released when a request ends, so it caps how many run at the
   same time, not how many start per second (the real rate depends on latency and threads). The phone uses `RequestPacer`, a real spacing:
-  default **10 requests per second** at most and 4 in parallel `[CONFIRM]` (half of the 20 per second that the author remembers as the ygoprodeck limit `[VERIFY]`),
-  a retry later after HTTP 408, 429, 5xx or a network error (never a tight loop), no retry of a 404 before 7 days (`NegativeCache`, the Desktop's `NotFoundCache`),
+  default **10 requests per second** at most, whatever the number of threads (one shared `RequestPacer`; half of the 20 per second that the author remembers as the ygoprodeck limit `[VERIFY]`),
+  a retry later after HTTP 408, 429, 5xx or a network error (never a tight loop), no retry of a 404 while the source is unchanged (`NegativeCache`, no timer),
   Wi-Fi only by default. ygoprodeck asks for images to be stored and not hotlinked `[VERIFY]`: an image is never loaded from the web at display time without being kept.
 - Offline: whatever is on the phone is used; a missing image shows the card name on a plain background and the sheet works as today without a pack.
 
@@ -181,7 +186,7 @@ so that the next start does not parse S1 again.
 
 Principle (owner, 12/12): a file that is on the phone is not downloaded again until its source says it changed.
 
-- Start of the app and the "Update now" button; automatic only on an unmetered connection unless the setting allows mobile data (network rule below), at most once per day `[CONFIRM]`. Each step below is independent: a failed step never cancels the others
+- Start of the app and the "Update now" button; automatic only on an unmetered connection unless the setting allows mobile data (network rule below), at each start of the app (the check itself is two small requests, so no daily limit is needed). Each step below is independent: a failed step never cancels the others
   (in the Desktop, an error reading the remote revision skips everything, including cardinfo).
 - S1 `cardinfo.json`: the version is known without downloading it, by `checkDBVer.php` (S7). Stale when the file is not held, or when `database_version` or `last_update`
   differs from the pair stored at the last download (compared as text, so no time zone to guess; `UpdatePolicy.cardInfoStale`). If the check itself fails and a file is held, nothing is

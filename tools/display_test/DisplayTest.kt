@@ -18,7 +18,11 @@ import io.github.j0celyn22.potofgreedmanager.display.UnrecognisableCards
 import io.github.j0celyn22.potofgreedmanager.display.UncertainCard
 import io.github.j0celyn22.potofgreedmanager.display.UnsureCandidate
 import io.github.j0celyn22.potofgreedmanager.wanted.ValidationState
-import io.github.j0celyn22.potofgreedmanager.wanted.WantedListParser
+import io.github.j0celyn22.potofgreedmanager.wanted.WantedEntry
+import io.github.j0celyn22.potofgreedmanager.wanted.WantedList
+import io.github.j0celyn22.potofgreedmanager.wanted.WantedOrigin
+import io.github.j0celyn22.potofgreedmanager.wanted.WantedOwnedCopy
+import io.github.j0celyn22.potofgreedmanager.wanted.WantedStatus
 import java.io.File
 import java.io.StringReader
 import kotlin.system.exitProcess
@@ -46,9 +50,35 @@ private fun catalogOf(cardInfo: String, languages: List<String>, nameIndexes: Ma
     return IndexCatalog(CardIndexBuilder.build(source, indexes, languages).index)
 }
 
-/** Usage: DisplayTest <list sample json> (tools/display_test/display_sample.json). The card data is built from a fixture below, no card pack. */
+private fun entry(
+    index: Int,
+    passcode: String,
+    count: Int,
+    artwork: Int? = null,
+    condition: String? = null,
+    rarity: String? = null,
+    printCode: String? = null,
+    status: WantedStatus = WantedStatus.MISSING,
+    origins: List<WantedOrigin> = emptyList(),
+    owned: List<WantedOwnedCopy> = emptyList(),
+): WantedEntry {
+    return WantedEntry(index, passcode, artwork, count, condition, rarity, printCode, status, origins, owned)
+}
+
+private fun listOfEntries(vararg entries: WantedEntry): WantedList {
+    return WantedList("2026-12-05T10:00:00Z", entries.toList(), 0)
+}
+
+/** Usage: DisplayTest (no argument). The lists are built in code and the card data from a fixture, like the phone builds it: no file is read. */
 fun main(arguments: Array<String>) {
-    val list = WantedListParser.parse(File(arguments[0]).readText())
+    val list = listOfEntries(
+        entry(0, "46986414", 2, rarity = "SR", origins = listOf(WantedOrigin("Spellcasters", "Main"), WantedOrigin("Spellcasters", "Side"))),
+        entry(1, "46986414", 1, artwork = 2, condition = "EX", printCode = "LOB-EN005", origins = listOf(WantedOrigin("Spellcasters", null))),
+        entry(2, "89631139", 1),
+        entry(3, "11901678", 1),
+        entry(4, "22910685", 1),
+        entry(5, "34541863", 3, condition = "NM", status = WantedStatus.SUBSTANDARD, owned = listOf(WantedOwnedCopy("PL", "C"))),
+    )
     val database = catalogOf(
         "{\"data\":[{\"id\":46986414,\"name\":\"Dark Magician\",\"card_images\":[{\"id\":46986414},{\"id\":46986415},{\"id\":46986416}]}," +
             "{\"id\":34541863,\"name\":\"\\\"A\\\" Cell Breeding Device\",\"card_images\":[{\"id\":34541863}]}," +
@@ -104,12 +134,7 @@ fun main(arguments: Array<String>) {
     check("done card shows artwork 1", sheet.largeImageId == "46986414")
 
     // --- a card with three lines: completing a line moves to the next open line after it ---
-    val threeLines = WantedListParser.parse(
-        "{\"format\":\"pot-of-greed-ouichelist-mobile\",\"format_version\":1,\"exported_at\":\"2026-12-05T00:00:00Z\",\"entries\":[" +
-            "{\"passcode\":\"777\",\"count\":1,\"rarity\":\"C\",\"status\":\"missing\"}," +
-            "{\"passcode\":\"777\",\"count\":1,\"rarity\":\"R\",\"status\":\"missing\"}," +
-            "{\"passcode\":\"777\",\"count\":1,\"rarity\":\"SR\",\"status\":\"missing\"}]}",
-    )
+    val threeLines = listOfEntries(entry(0, "777", 1, rarity = "C"), entry(1, "777", 1, rarity = "R"), entry(2, "777", 1, rarity = "SR"))
     var threeSession = ResultSession.onFrame(SessionState(), listOf(card(1, "777", 300f, 200f)), null, 600, 400)
     threeSession = ResultSession.selectEntry(threeSession, 1)
     var threeValidation = ValidationState.EMPTY.withValidated(threeLines.entries[1])!!

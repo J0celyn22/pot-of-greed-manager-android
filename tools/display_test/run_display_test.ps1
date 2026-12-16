@@ -1,12 +1,11 @@
 # Compiles the pure Kotlin modules + DisplayTest.kt and runs it.
 # If PowerShell refuses to run this file (not signed): powershell -ExecutionPolicy Bypass -File .\tools\display_test\run_display_test.ps1 ...
 # Usage (repo root):
-#   .\tools\display_test\run_display_test.ps1            (uses tools\display_test\display_sample.json; another list file: -Sample <path>)
+#   .\tools\display_test\run_display_test.ps1            (no argument: lists and card data are built in the test)
 # kotlinc and java are looked for in: the parameters, PATH, KOTLINC / JAVA_HOME, C:\kotlinc, Android Studio's own folders.
 # No kotlinc found: download kotlin-compiler-2.2.20.zip from https://github.com/JetBrains/kotlin/releases/tag/v2.2.20,
 # unzip it to C:\kotlinc (so that C:\kotlinc\bin\kotlinc.bat exists) and run again.
 param(
-    [string]$Sample = "tools\display_test\display_sample.json",
     [string]$Kotlinc = "",
     [string]$Java = ""
 )
@@ -43,5 +42,5 @@ $files = @("pipeline", "scan", "wanted", "carddata", "display") | ForEach-Object
 $output = Join-Path $env:TEMP "display_test.jar"
 & $kotlincPath @files "tools\display_test\DisplayTest.kt" -include-runtime -d $output
 if ($LASTEXITCODE -ne 0) { exit 1 }
-& $javaPath -cp $output DisplayTestKt $Sample
+& $javaPath -cp $output DisplayTestKt
 exit $LASTEXITCODE

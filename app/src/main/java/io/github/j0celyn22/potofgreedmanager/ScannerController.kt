@@ -226,6 +226,10 @@ class ScannerController(private val context: Context) {
         mutableState.update { it.copy(allowMeteredData = cardData.allowMeteredData) }
         Thread {
             try {
+                val freed = cardData.removeLegacyPack()
+                if (freed > 0) {
+                    mutableState.update { it.copy(notice = "old card pack removed (${freed / 1_000_000} MB freed)") }
+                }
                 val pack = cardData.loadPack()
                 if (pack != null) {
                     adoptCardPack(pack, "card data loaded")
@@ -443,8 +447,8 @@ class ScannerController(private val context: Context) {
         if (list.skippedEntries > 0) {
             message.append(", ${list.skippedEntries} invalid entries ignored")
         }
-        if (list.skippedAtExport > 0) {
-            message.append(", WARNING: ${list.skippedAtExport} cards could not be exported by the Desktop")
+        for (note in list.notes) {
+            message.append(", WARNING: ").append(note)
         }
         if (list.unresolved.isNotEmpty() || list.problems.isNotEmpty()) {
             message.append(", WARNING: ${list.unresolvedCopies()} copies on ${list.unresolved.size} lines have no usable card code and ${list.problems.size} lines cannot be read (see Settings)")
