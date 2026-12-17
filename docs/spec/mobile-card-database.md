@@ -1,6 +1,6 @@
 # Mobile card database (built on the phone from the downloaded sources)
 
-Status: DRAFT 5, 13/12/2026 (validated on the owner's phone: first-download question, build of about 5 minutes with the screen off, names in two languages and images; user data 2.15 GB of which a leftover old pack is suspected, see section 5). DRAFT 4, 12/12/2026 (DRAFT 3 plus the first real run, the owner's correction about `misc=yes`, files kept until invalidated, and the facts of a complete database; DRAFT 3 = DRAFT 2 plus the owner's answers of the second 12/12 round: the database is **complete from the first build** (no lazy repair), `checkDBVer.php` gives the cardinfo version, a downloaded cardinfo is used at once, and a SQLite store is proposed in section 13). Written by the Mobile conversation from the Desktop code in `master` (`addresses.json`,
+Status: DRAFT 6, 16/12/2026 (decision numbers `[S4-93]` to `[S4-95]` added; the Desktop's version of this design is `docs/spec/card-database.md`). DRAFT 5, 13/12/2026 (validated on the owner's phone: first-download question, build of about 5 minutes with the screen off, names in two languages and images; user data 2.15 GB of which a leftover old pack is suspected, see section 5). DRAFT 4, 12/12/2026 (DRAFT 3 plus the first real run, the owner's correction about `misc=yes`, files kept until invalidated, and the facts of a complete database; DRAFT 3 = DRAFT 2 plus the owner's answers of the second 12/12 round: the database is **complete from the first build** (no lazy repair), `checkDBVer.php` gives the cardinfo version, a downloaded cardinfo is used at once, and a SQLite store is proposed in section 13). Written by the Mobile conversation from the Desktop code in `master` (`addresses.json`,
 `DataBaseUpdate`, `FileFetcher`, `CardDatabaseManager`, `KonamiIdToNames`, `PrintCodeToKonamiId`, `Database.createAllCardsList`,
 `CardFactory`). Replaces the card pack of `mobile-display.md` DRAFT 4 (`[S4-77]`). Nothing here was run on a phone.
 Marks: `[VERIFY]` = a fact about an online source that the author could not fetch from his environment (the owner can check it
@@ -245,6 +245,9 @@ resolution (set code split by longest prefix of `_sets`), the update decision (r
 - Cards that do not join by name could be joined by their `card_sets` print codes through the print code table (no request), which the Desktop does not do.
 
 ## 12. Open points
+
+- Decisions: the phone's download rules are `[S4-94]` (files kept until the source changes, "not found" answers kept without a timer, nothing on a metered connection unless the setting allows it, a question before the first download).
+  The Desktop adopts the same logic and a SQLite store, ported to Java (`[S4-93]`).
 
 - `cardinfo.php?misc=yes`: run the test on it (konami_id present for real cards? disagreements with the name join? size?) and decide whether the phone and the Desktop ask for it.
 - Genesys: download the two overlay files and send the fact keys the test prints.

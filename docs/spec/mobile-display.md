@@ -1,6 +1,6 @@
 # Mobile display (result sheet and card data)
 
-Status: DRAFT 6, 13/12/2026 (DRAFT 5 plus: the new card data validated on the owner's phone, first-download question, build, names in two languages, images). Decisions of the design discussion (roadmap 06/12/2026, V1 Android app), revised for the owner's decisions of
+Status: DRAFT 7, 16/12/2026 (DRAFT 6 plus: decisions `[S4-91]` to `[S4-95]`, the compact format 3 of the Desktop `[S4-90]`, the detailed file as next work, section 5.3). DRAFT 6, 13/12/2026: the new card data validated on the owner's phone, first-download question, build, names in two languages, images. Decisions of the design discussion (roadmap 06/12/2026, V1 Android app), revised for the owner's decisions of
 11-12/12/2026: **no card pack from the Desktop** (`[S4-77]`), the phone builds its own card database, and it reads the **compact OuicheList**
 `OuicheListCompact.txt` (`[S4-81]`). Version 4 of the app (`display_delivery_4_cumulative`) was built and run by the owner on the Redmi Note 13 Pro+
 **without a card pack**: the sheet, marks, arrows, Single/Binder and Settings work, small interface tweaks are expected. Everything involving card images
@@ -97,11 +97,25 @@ Mapping to the sheet:
 | `|condition|rarity` | condition (`that or better`, codes of `CardCondition`), rarity (exact) |
 | `|condition|rarity|printcode` | the edition required (shown as text, emphasised; the scanner does not check it) |
 
-The JSON export of `mobile-export.md` is **no longer read** (removed from the phone 13/12; the Desktop retires it). Not in the compact file: `origins`, `owned`, `exported_at`, `skipped_without_passcode`, `card_data_version` (the edition comes back as the fourth field). The list date shown to the user is the
+The JSON export of `mobile-export.md` is **no longer read** (`[S4-92]`; the Desktop retires the button and the exporter, `mobile-export.md` is marked retired) (removed from the phone 13/12; the Desktop retires it). Not in the compact file: `origins`, `owned`, `exported_at`, `skipped_without_passcode`, `card_data_version` (the edition comes back as the fourth field). The list date shown to the user is the
 file's modification date; the Desktop's card data date is not in the file (request in `mobile-card-database.md` section 4).
 
-**Working assumption until the owner confirms (question of 12/12, option (a)):** V1 shows no origin and no owned copies. Origins and "you own" come back
+**Decided `[S4-95]` (owner, 16/12): V1 shows no origin and no owned copies** (option (a) of the question of 12/12); the full version loads the detailed file, either instead of the compact file or together with it (section 5.3). Origins and "you own" come back
 with the detailed file (`OuicheList.txt`, flags `O` `S` `D` `+`, sections `===`/`---`), which is after V1 with the Collection and the Decks and Collections.
+
+### 5.3 Next work: the detailed file `OuicheListDetailed.txt` (format 3, `[S4-80]`, `[S4-90]`)
+
+Written by the Desktop with the compact file (`ouichelist.md`, "Saved files: grammar", the reference). It holds what the compact file leaves out: **where** a card is wanted
+(Collection, Deck) and **what is owned**. Layout: first line `#OuicheList format 3`; `===Name========` per Collection (followed by `#Global` for a Global Collection; `#Loose` is still read);
+`---Name------------` per linked Deck; `##` between two groups of linked decks; `---Collection----------` for the Collection's own cards; a Deck's cards under `#main`, `#extra`, `!side`;
+`===Decks===============` then `---Name-------` per standalone Deck; last section `#Available` (a file without it is incomplete). Card line: `code[,flags][|cond|rarity|tags[|ownedCond|ownedRarity]]`;
+flags `*N` (artwork), `O` (owned), `S` (owned but substandard: replaces `O`; the two last fields are the owned copy's condition and rarity), `D` (in a deck), `+` (don't remove).
+One line per **slot**, not per distinct card: the counts of the compact file are derived from it by the Desktop rules.
+
+What the phone needs from it, in order of value: the origins of a wanted card (Collection and Deck names), the owned copies of an upgrade line ("you own: PL, C"), and later the data to recompute the OuicheList.
+Two ways, to decide in the next Mobile conversation (**recommendation: load both**): (1) keep the compact file as the list of needs (its counts are authoritative and already tested) and read the detailed file only to attach origins and
+owned copies to the lines by the key (pass code, artwork, condition, rarity, edition); (2) derive the needs from the slots (a port of the Desktop counting rules: more work and a risk of different counts).
+The reader must refuse a file without `#Available`, accept `#Global` and `#Loose`, and report lines it cannot read, like the compact reader.
 
 ### 5.2 The card data: built on the phone
 
@@ -116,7 +130,7 @@ Requirements of the display on that database:
 ## 6. Open points
 
 - **Origin and owned copies in V1**: dropped (see 5.1), to confirm with the owner.
-- **Edition in the compact file: decided 13/12** (optional fourth field, only when a specific edition is required); until the Desktop writes it, no edition is shown.
+- **Edition in the compact file: decided `[S4-91]`** (optional fourth field, only when a specific edition is required); until the Desktop writes it, no edition is shown.
 - **Which artwork is on the table**: the classifier cannot tell artworks apart (`label_check.py`, 05/12/2026: 13,968 labels, 13,961 distinct
   passcodes, all main card ids, none an alternate-artwork id). Only 125 of 14,711 cards have several artworks (172 extra images). A second step
   comparing the scanned crop with the identified card's own artworks is possible but unproven; if it works, the sheet shows "looks like #2:
