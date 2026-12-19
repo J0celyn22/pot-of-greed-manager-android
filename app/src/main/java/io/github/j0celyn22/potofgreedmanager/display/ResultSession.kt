@@ -1,5 +1,6 @@
 package io.github.j0celyn22.potofgreedmanager.display
 
+import io.github.j0celyn22.potofgreedmanager.carddata.CardCatalog
 import io.github.j0celyn22.potofgreedmanager.scan.CardLabel
 import io.github.j0celyn22.potofgreedmanager.scan.FrameOutcome
 import kotlin.math.roundToInt
@@ -40,7 +41,12 @@ data class SessionState(
 
 /** Reads the identified cards of a frame (the only place where the display code touches the scan types). */
 object IdentifiedCards {
-    fun from(outcome: FrameOutcome?, labels: List<String>): List<IdentifiedCard> {
+    /** A scanned label's code as the card's main pass code (the code of the wanted list and of the database); unchanged when the catalog does not know it. */
+    fun mainPasscode(code: String, catalog: CardCatalog?): String {
+        return catalog?.mainPasscode(code) ?: code
+    }
+
+    fun from(outcome: FrameOutcome?, labels: List<String>, catalog: CardCatalog? = null): List<IdentifiedCard> {
         if (outcome == null) {
             return emptyList()
         }
@@ -52,7 +58,7 @@ object IdentifiedCards {
             }
             val label = labels.getOrNull(identification.top[0].labelIndex) ?: continue
             val parsed = CardLabel.parse(label)
-            cards.add(IdentifiedCard(track.id, parsed.passcode, parsed.name, identification.top[0].score, track.card.corners))
+            cards.add(IdentifiedCard(track.id, mainPasscode(parsed.passcode, catalog), parsed.name, identification.top[0].score, track.card.corners))
         }
         return cards
     }

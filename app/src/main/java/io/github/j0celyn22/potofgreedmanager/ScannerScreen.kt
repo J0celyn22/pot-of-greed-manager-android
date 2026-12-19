@@ -102,7 +102,7 @@ fun ScannerScreen(controller: ScannerController, lifecycleOwner: LifecycleOwner)
     }
     CameraBinding(previewView, lifecycleOwner, controller, uiState.active && uiState.modelsReady && hasPermission, uiState.cameraSettings)
 
-    val identified = IdentifiedCards.from(uiState.outcome, controller.labels)
+    val identified = IdentifiedCards.from(uiState.outcome, controller.labels, uiState.cardPack?.database)
     val marks = BoxMarks.marksFor(identified, uiState.wantedList, uiState.validation)
     val sheetState = remember(uiState.session, uiState.wantedList, uiState.validation, uiState.cardPack, uiState.displaySettings) {
         ResultSheetBuilder.build(uiState.session, uiState.wantedList, uiState.validation, uiState.cardPack?.database, uiState.displaySettings)

@@ -385,7 +385,7 @@ class ScannerController(private val context: Context) {
 
     /** The user tapped the camera view at this point (frame pixels): the sheet shows the identified card there, if any. */
     fun selectTrackAt(frameX: Float, frameY: Float) {
-        val identified = IdentifiedCards.from(mutableState.value.outcome, labels)
+        val identified = IdentifiedCards.from(mutableState.value.outcome, labels, mutableState.value.cardPack?.database)
         val trackId = BoxHitTest.trackAt(identified, frameX, frameY) ?: return
         mutableState.update { it.copy(session = ResultSession.selectTrack(it.session, trackId, identified)) }
     }
@@ -538,7 +538,7 @@ class ScannerController(private val context: Context) {
             }
             val modelMillis = models?.detectorMillis ?: 0L
             val currentLabels = labels
-            val identified = IdentifiedCards.from(outcome, currentLabels)
+            val identified = IdentifiedCards.from(outcome, currentLabels, mutableState.value.cardPack?.database)
             val unsure = IdentifiedCards.unsureCandidate(outcome, currentLabels)
             mutableState.update {
                 it.copy(

@@ -24,6 +24,10 @@ class IndexCatalog(private val index: CardIndex) : CardCatalog {
     override fun artworkImageIds(passcode: String): List<String> {
         return index.card(passcode)?.imageIds ?: emptyList()
     }
+
+    override fun mainPasscode(code: String): String? {
+        return index.passcodeForImageId(code)
+    }
 }
 
 /**

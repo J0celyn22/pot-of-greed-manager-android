@@ -8,6 +8,7 @@ import io.github.j0celyn22.potofgreedmanager.display.BoxMarks
 import io.github.j0celyn22.potofgreedmanager.display.CardSheet
 import io.github.j0celyn22.potofgreedmanager.display.DisplaySettings
 import io.github.j0celyn22.potofgreedmanager.display.IdentifiedCard
+import io.github.j0celyn22.potofgreedmanager.display.IdentifiedCards
 import io.github.j0celyn22.potofgreedmanager.display.MarkKind
 import io.github.j0celyn22.potofgreedmanager.display.NothingYet
 import io.github.j0celyn22.potofgreedmanager.display.ResultSession
@@ -96,6 +97,16 @@ fun main(arguments: Array<String>) {
     check("passcode normalised", database.name("0046986414", "EN") == "Dark Magician")
     check("three artworks in order", database.artworkImageIds("46986414") == listOf("46986414", "46986415", "46986416"))
     check("unknown card has no artworks", database.artworkImageIds("1").isEmpty())
+
+    // --- a classifier label may carry the image id of an alternate artwork ---
+    check("alternate image id gives the main pass code", database.mainPasscode("46986415") == "46986414" && database.mainPasscode("0046986416") == "46986414")
+    check("main pass code is its own image id", database.mainPasscode("46986414") == "46986414")
+    check("unknown code has no main pass code", database.mainPasscode("1") == null)
+    check("scanned alternate id is resolved", IdentifiedCards.mainPasscode("46986416", database) == "46986414")
+    check("unknown scanned code is kept", IdentifiedCards.mainPasscode("1", database) == "1" && IdentifiedCards.mainPasscode("46986416", null) == "46986416")
+    val alternateSession = ResultSession.onFrame(SessionState(), listOf(card(1, IdentifiedCards.mainPasscode("46986416", database), 300f, 200f)), null, 600, 400)
+    val alternateSheet = ResultSheetBuilder.build(alternateSession, list, ValidationState.EMPTY, database, settings) as CardSheet
+    check("alternate id: name found and artworks listed", alternateSheet.names.primary == "Dark Magician" && alternateSheet.artworkImageIds.size == 3)
 
     // --- names ---
     val nothing = ResultSheetBuilder.build(SessionState(), list, ValidationState.EMPTY, database, settings)
