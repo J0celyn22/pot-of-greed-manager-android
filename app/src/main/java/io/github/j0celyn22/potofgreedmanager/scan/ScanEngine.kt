@@ -88,13 +88,19 @@ private class Track(val id: Int, var card: DetectedCard, nowMillis: Long) {
  *
  * LIVE: the detector runs on every frame, except when calm (no scene change for calmAfterMillis and every card settled
  * = identified, or given up after maxAttempts): then once per calmDetectionIntervalMillis. A scene change or a new
- * card brings the full rate back at once. At most ONE card is classified per detector run, only when its detection is
- * stable and (never classified | moved a lot since | below the threshold, retried every retryMillis up to maxAttempts).
+ * card brings the full rate back at once. Per detector run the cards that are due are classified in turn within
+ * classifyBudgetMillis (at least one), only when their detection is stable and (never classified | moved a lot since |
+ * below the threshold, retried every retryMillis up to maxAttempts).
  * SCAN: nothing runs until requestScan(); then it runs at full rate until a card is accepted (or the timeout), then stops
  * and keeps the result.
  * Matching of detections to tracks = nearest centre, as in 7_live_webcam.py (a preview-grade design).
  */
-class ScanEngine(private val pipeline: CardPipeline, private val settings: ScanSettings = ScanSettings()) {
+class ScanEngine(
+    private val pipeline: CardPipeline,
+    private val settings: ScanSettings = ScanSettings(),
+    /** Real elapsed time in milliseconds, only used to spend the classification budget (a parameter for the tests). */
+    private val budgetClock: () -> Long = { System.nanoTime() / NANOSECONDS_PER_MILLISECOND },
+) {
     var mode = ScanMode.LIVE
         private set
 
@@ -103,6 +109,10 @@ class ScanEngine(private val pipeline: CardPipeline, private val settings: ScanS
     var detectorRuns = 0
         private set
     var classifierCalls = 0
+        private set
+
+    /** Frames where the retries reused the positions of the last detection (no detector run). */
+    var reusedDetections = 0
         private set
 
     private val scene = SceneAnalyzer(settings.blockChangeThreshold)
@@ -195,12 +205,16 @@ class ScanEngine(private val pipeline: CardPipeline, private val settings: ScanS
             return FrameOutcome(phase, false, latestTracks, isAwake(nowMillis), true, reading.changedBlocks, reading.maxBlockChange, changed, reading.meanLuma, reading.profile)
         }
 
+        if (retriesCanReuseDetection(changed, nowMillis)) {
+            return retryWithoutDetection(toImage, nowMillis, phase, reading, changed)
+        }
+
         val image = toImage()
         val detections = pipeline.detectCards(image)
         detectorRuns++
         lastDetectionMillis = nowMillis
         updateTracks(detections, nowMillis)
-        classifyOneDueTrack(image, nowMillis)
+        classifyDueTracks(image, nowMillis)
 
         if (mode == ScanMode.SCAN && tracks.any { it.lastSeenMillis == nowMillis && it.identification?.accepted == true }) {
             scanPhase = ScanPhase.SCAN_DONE
@@ -208,6 +222,35 @@ class ScanEngine(private val pipeline: CardPipeline, private val settings: ScanS
             latestTracks = heldTracks
             return FrameOutcome(scanPhase, true, heldTracks, false)
         }
+        latestTracks = snapshots(nowMillis)
+        return FrameOutcome(phase, true, latestTracks, isAwake(nowMillis), false, reading.changedBlocks, reading.maxBlockChange, changed, reading.meanLuma, reading.profile)
+    }
+
+    /**
+     * True when the only work left is to retry cards that did not match yet and nothing suggests that a card moved: the scene is still (not
+     * changed on this frame nor for reuseAfterStillMillis), every card was seen by the last detection and classified at least once, and the
+     * last detection is younger than reuseMaximumMillis.
+     */
+    private fun retriesCanReuseDetection(changed: Boolean, nowMillis: Long): Boolean {
+        return adaptiveRate && mode == ScanMode.LIVE && !changed && tracks.isNotEmpty() &&
+            lastDetectionMillis != Long.MIN_VALUE &&
+            nowMillis - lastChangeMillis >= settings.reuseAfterStillMillis &&
+            nowMillis - lastDetectionMillis < settings.reuseMaximumMillis &&
+            tracks.all { it.missedDetections == 0 && (isSettled(it) || it.lastClassifiedMillis != Track.NEVER) }
+    }
+
+    /** One frame of retries on the positions of the last detection: no detector run; nothing is done until a retry is due. */
+    private fun retryWithoutDetection(toImage: () -> RgbImage, nowMillis: Long, phase: ScanPhase, reading: SceneReading, changed: Boolean): FrameOutcome {
+        // A card that is not stable yet (it jumped between the last two detector runs) cannot be tried before the next detector run
+        val retryDue = tracks.any { !isSettled(it) && isStable(it) && needsClassification(it, nowMillis) }
+        if (!retryDue) {
+            return FrameOutcome(phase, false, latestTracks, isAwake(nowMillis), false, reading.changedBlocks, reading.maxBlockChange, changed, reading.meanLuma, reading.profile)
+        }
+        for (track in tracks) {
+            track.lastSeenMillis = nowMillis
+        }
+        reusedDetections++
+        classifyDueTracks(toImage(), nowMillis)
         latestTracks = snapshots(nowMillis)
         return FrameOutcome(phase, true, latestTracks, isAwake(nowMillis), false, reading.changedBlocks, reading.maxBlockChange, changed, reading.meanLuma, reading.profile)
     }
@@ -249,9 +292,22 @@ class ScanEngine(private val pipeline: CardPipeline, private val settings: ScanS
         tracks.removeAll { it.missedDetections >= settings.maxMissedDetections }
     }
 
-    private fun classifyOneDueTrack(image: RgbImage, nowMillis: Long) {
+    private fun classifyDueTracks(image: RgbImage, nowMillis: Long) {
         val due = tracks.filter { it.lastSeenMillis == nowMillis && isStable(it) && needsClassification(it, nowMillis) }
-        val chosen = due.minByOrNull { it.lastClassifiedMillis } ?: return
+            .sortedBy { it.lastClassifiedMillis }
+        if (due.isEmpty()) {
+            return
+        }
+        val startMillis = budgetClock()
+        for ((position, chosen) in due.withIndex()) {
+            if (position > 0 && budgetClock() - startMillis >= settings.classifyBudgetMillis) {
+                return
+            }
+            classify(image, chosen, nowMillis)
+        }
+    }
+
+    private fun classify(image: RgbImage, chosen: Track, nowMillis: Long) {
         if (chosen.lastClassifiedMillis != Track.NEVER && chosen.movedSinceClassification() > settings.reclassifyMoveFraction * chosen.size) {
             chosen.attempts = 0                                    // the card moved: a fresh series of attempts
         }
@@ -262,6 +318,10 @@ class ScanEngine(private val pipeline: CardPipeline, private val settings: ScanS
         chosen.lastClassifiedMillis = nowMillis
         chosen.classifiedCenterX = chosen.centerX
         chosen.classifiedCenterY = chosen.centerY
+    }
+
+    private companion object {
+        const val NANOSECONDS_PER_MILLISECOND = 1_000_000L
     }
 
     private fun isStable(track: Track): Boolean {

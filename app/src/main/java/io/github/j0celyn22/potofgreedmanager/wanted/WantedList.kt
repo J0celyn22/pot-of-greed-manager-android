@@ -10,7 +10,7 @@ class WantedOwnedCopy(val condition: String?, val rarity: String?)
 
 /**
  * One line of the compact OuicheList: copies still wanted of one card (passcode) with the artwork, condition, rarity and edition the
- * Desktop requires. count = the Desktop's OuicheList count for that line; origins and ownedCopies are empty with the compact file (they come back with the detailed file).
+ * Desktop requires. count = the Desktop's OuicheList count for that line; origins and ownedCopies are empty until a detailed file is attached.
  * artwork == null: any artwork. condition == null / rarity == null / printCode == null: no requirement.
  * printCode: the specific edition wanted; shown as text, never checked by the scanner (it identifies the card, not the edition).
  */
@@ -41,6 +41,8 @@ class WantedList(
     val problems: List<CompactProblem> = emptyList(),
     /** Messages about the file as a whole (for example a newer format than the app knows). */
     val notes: List<String> = emptyList(),
+    /** True when a detailed file was attached (origins and owned copies). */
+    val hasDetails: Boolean = false,
 ) {
     private val entriesByPasscode: Map<String, List<WantedEntry>> = entries.groupBy { it.passcode }
 

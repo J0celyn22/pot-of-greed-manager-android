@@ -37,8 +37,21 @@ class ScanSettings(
     val emptySceneExtraDelayMillis: Long = 1000,
     /** Slowed-down rate: one detector run per this interval (a new card is noticed within this time at worst). */
     val calmDetectionIntervalMillis: Long = 2000,
+    /**
+     * RETRIES: while the scene is still (no change for this long) and every card in view was classified at least once, the retries of the cards
+     * not identified yet reuse the card positions of the last detection instead of running the detector again...
+     */
+    val reuseAfterStillMillis: Long = 500,
+    /** ...but the detector runs again at least this often (a moved or new card is noticed within this time at worst). */
+    val reuseMaximumMillis: Long = 2000,
     /** Without scene change and without a new card for this long, the app stops keeping the screen on. */
     val idleScreenTimeoutMillis: Long = 30_000,
+    /**
+     * Classification budget of one detector run: the due cards are classified one after the other (the one waiting longest first) and no
+     * new classification starts once this much time was spent; at least one is always done. A page of cards in view is identified in a
+     * few runs instead of one run per card. A slow phone does one per run, as before.
+     */
+    val classifyBudgetMillis: Long = 300,
     /** SCAN mode: one scan gives up after this long without an accepted identification. */
     val scanTimeoutMillis: Long = 10_000,
 )

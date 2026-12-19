@@ -10,7 +10,6 @@ import android.util.Log
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import io.github.j0celyn22.potofgreedmanager.display.BoxHitTest
-import io.github.j0celyn22.potofgreedmanager.display.DisplayMode
 import io.github.j0celyn22.potofgreedmanager.display.DisplaySettings
 import io.github.j0celyn22.potofgreedmanager.display.IdentifiedCards
 import io.github.j0celyn22.potofgreedmanager.display.ResultSession
@@ -25,6 +24,7 @@ import io.github.j0celyn22.potofgreedmanager.scan.FrameOutcome
 import io.github.j0celyn22.potofgreedmanager.scan.Measurements
 import io.github.j0celyn22.potofgreedmanager.scan.ScanEngine
 import io.github.j0celyn22.potofgreedmanager.scan.ScanMode
+import io.github.j0celyn22.potofgreedmanager.wanted.DetailedAttacher
 import io.github.j0celyn22.potofgreedmanager.wanted.ValidationState
 import io.github.j0celyn22.potofgreedmanager.wanted.WantedList
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -74,7 +74,6 @@ data class ScannerUiState(
     val allowMeteredData: Boolean = false,
     /** What the result sheet is about (last identified card, tapped card, chosen line). */
     val session: SessionState = SessionState(),
-    val displayMode: DisplayMode = DisplayMode.SINGLE,
     val displaySettings: DisplaySettings = DisplaySettings(),
     /** A short message for the top of the screen (import started / done / failed); the screen clears it after a few seconds. */
     val notice: String = "",
@@ -145,8 +144,7 @@ class ScannerController(private val context: Context) {
     private val mutableState = MutableStateFlow(
         ScannerUiState(
             active = preferences.getBoolean(KEY_ACTIVE, false),
-            mode = ScanMode.valueOf(preferences.getString(KEY_MODE, ScanMode.LIVE.name) ?: ScanMode.LIVE.name),
-            displayMode = DisplayMode.valueOf(preferences.getString(KEY_DISPLAY_MODE, DisplayMode.SINGLE.name) ?: DisplayMode.SINGLE.name),
+            mode = ScanMode.LIVE,
             displaySettings = DisplaySettings(
                 primaryLanguage = preferences.getString(KEY_LANGUAGE_PRIMARY, "fr") ?: "fr",
                 secondaryLanguage = (preferences.getString(KEY_LANGUAGE_SECONDARY, "en") ?: "en").ifEmpty { null },
@@ -365,6 +363,9 @@ class ScannerController(private val context: Context) {
         if (unrecognisable > 0) {
             notice.append("; $unrecognisable wanted cards cannot be recognised by the scanner (see Settings)")
         }
+        if (DetailedAttacher.DIFFERENT_SAVES_NOTE in list.notes) {
+            notice.append("; ").append(DetailedAttacher.DIFFERENT_SAVES_NOTE)
+        }
         return notice.toString()
     }
 
@@ -394,22 +395,17 @@ class ScannerController(private val context: Context) {
         mutableState.update { it.copy(session = ResultSession.selectEntry(it.session, entryIndex)) }
     }
 
-    fun setDisplayMode(displayMode: DisplayMode) {
-        preferences.edit().putString(KEY_DISPLAY_MODE, displayMode.name).apply()
-        mutableState.update { it.copy(displayMode = displayMode) }
-    }
-
     fun setLanguages(primary: String, secondary: String?) {
         preferences.edit().putString(KEY_LANGUAGE_PRIMARY, primary).putString(KEY_LANGUAGE_SECONDARY, secondary ?: "").apply()
         mutableState.update { it.copy(displaySettings = DisplaySettings(primary, secondary)) }
     }
 
-    /** Reads and checks the picked file on a background thread; a bad file leaves the current list untouched. */
-    fun importWantedList(uri: Uri) {
+    /** Reads and checks the picked files on a background thread; a bad file leaves the current list untouched. */
+    fun importWantedList(uris: List<Uri>) {
         mutableState.update { it.copy(wantedMessage = "importing...", notice = "importing the OuicheList...") }
         Thread {
             try {
-                val imported = wantedStore.import(uri)
+                val imported = wantedStore.import(uris)
                 startImagePrefetch(imported.list)
                 mutableState.update {
                     it.copy(
@@ -446,6 +442,9 @@ class ScannerController(private val context: Context) {
         val message = StringBuilder("OuicheList $verb: ${list.entries.size} entries, ${list.totalCopies()} copies, exported ${list.exportedAt}")
         if (list.skippedEntries > 0) {
             message.append(", ${list.skippedEntries} invalid entries ignored")
+        }
+        if (list.hasDetails) {
+            message.append(", with details")
         }
         for (note in list.notes) {
             message.append(", WARNING: ").append(note)
@@ -673,7 +672,6 @@ class ScannerController(private val context: Context) {
         const val TAG = "SCANNER"
         const val KEY_ACTIVE = "active"
         const val KEY_MODE = "mode"
-        const val KEY_DISPLAY_MODE = "display_mode"
         const val KEY_LANGUAGE_PRIMARY = "language_primary"
         const val KEY_LANGUAGE_SECONDARY = "language_secondary"
         const val STEP_MINUTES = 3

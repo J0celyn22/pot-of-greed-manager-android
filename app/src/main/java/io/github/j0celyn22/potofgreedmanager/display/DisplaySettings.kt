@@ -2,9 +2,6 @@ package io.github.j0celyn22.potofgreedmanager.display
 
 import io.github.j0celyn22.potofgreedmanager.carddata.CardCatalog
 
-/** SINGLE: one card at a time, sheet open. BINDER: many cards in view, camera first, sheet closed to a strip, marks on the boxes. */
-enum class DisplayMode { SINGLE, BINDER }
-
 /** Up to two card name languages (codes of the card pack). secondaryLanguage == null: only one language is shown. */
 data class DisplaySettings(
     val primaryLanguage: String = "fr",

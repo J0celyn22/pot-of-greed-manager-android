@@ -55,12 +55,10 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleOwner
 import io.github.j0celyn22.potofgreedmanager.display.BoxMarks
 import io.github.j0celyn22.potofgreedmanager.display.CardMark
-import io.github.j0celyn22.potofgreedmanager.display.DisplayMode
 import io.github.j0celyn22.potofgreedmanager.display.IdentifiedCards
 import io.github.j0celyn22.potofgreedmanager.display.MarkKind
 import io.github.j0celyn22.potofgreedmanager.display.ResultSheetBuilder
 import io.github.j0celyn22.potofgreedmanager.display.UnrecognisableCards
-import io.github.j0celyn22.potofgreedmanager.scan.ScanMode
 import io.github.j0celyn22.potofgreedmanager.scan.ScanPhase
 import kotlinx.coroutines.delay
 
@@ -86,16 +84,13 @@ fun ScannerScreen(controller: ScannerController, lifecycleOwner: LifecycleOwner)
             permissionLauncher.launch(Manifest.permission.CAMERA)
         }
     }
-    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) {
-            controller.importWantedList(uri)
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) {
+            controller.importWantedList(uris)
         }
     }
     var settingsOpen by remember { mutableStateOf(false) }
-    var sheetExpanded by remember { mutableStateOf(uiState.displayMode == DisplayMode.SINGLE) }
-    LaunchedEffect(uiState.displayMode) {
-        sheetExpanded = uiState.displayMode == DisplayMode.SINGLE
-    }
+    var sheetExpanded by remember { mutableStateOf(true) }
     LaunchedEffect(uiState.notice) {
         if (uiState.notice.isNotEmpty() && !uiState.notice.endsWith("...")) {
             delay(NOTICE_MILLIS)
@@ -138,16 +133,6 @@ fun ScannerScreen(controller: ScannerController, lifecycleOwner: LifecycleOwner)
                     enabled = !uiState.benchmarkRunning,
                     modifier = Modifier.padding(start = 8.dp),
                 )
-                TextButton(
-                    onClick = { controller.setMode(if (uiState.mode == ScanMode.LIVE) ScanMode.SCAN else ScanMode.LIVE) },
-                    enabled = !uiState.benchmarkRunning,
-                ) { Text(if (uiState.mode == ScanMode.LIVE) "Live" else "Scan", color = Color.White) }
-                if (uiState.mode == ScanMode.SCAN) {
-                    TextButton(onClick = { controller.requestScan() }, enabled = uiState.active && !uiState.benchmarkRunning) { Text("Scan now", color = Color.White) }
-                }
-                TextButton(
-                    onClick = { controller.setDisplayMode(if (uiState.displayMode == DisplayMode.SINGLE) DisplayMode.BINDER else DisplayMode.SINGLE) },
-                ) { Text(if (uiState.displayMode == DisplayMode.SINGLE) "Single" else "Binder", color = Color.White) }
                 TextButton(onClick = { importLauncher.launch(arrayOf("*/*")) }, enabled = !uiState.benchmarkRunning) { Text("Import", color = Color.White) }
                 TextButton(onClick = { settingsOpen = true }) { Text("Settings", color = Color.White) }
             }
@@ -160,7 +145,7 @@ fun ScannerScreen(controller: ScannerController, lifecycleOwner: LifecycleOwner)
             pack = uiState.cardPack,
             hasList = uiState.wantedList != null,
             expanded = sheetExpanded,
-            binderSummary = if (uiState.displayMode == DisplayMode.BINDER) BoxMarks.summarize(marks.values).text() else null,
+            binderSummary = if (marks.size > 1) BoxMarks.summarize(marks.values).text() else null,
             onToggleExpanded = { sheetExpanded = !sheetExpanded },
             onSelectEntry = { entryIndex -> controller.selectEntry(entryIndex) },
             onValidate = { entryIndex -> controller.validateEntry(entryIndex) },

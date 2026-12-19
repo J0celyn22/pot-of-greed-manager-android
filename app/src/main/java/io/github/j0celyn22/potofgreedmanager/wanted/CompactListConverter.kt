@@ -54,7 +54,7 @@ object CompactListConverter {
         )
     }
 
-    private fun passcodeOf(code: String, resolver: CodeResolver?): String? {
+    internal fun passcodeOf(code: String, resolver: CodeResolver?): String? {
         if (code.all { it in '0'..'9' }) {
             val normalised = Passcodes.normalize(code)
             if (normalised == "0") {

@@ -37,8 +37,8 @@ class CompactList(
 )
 
 /**
- * Reads OuicheListCompact.txt, format 2 (docs/spec/ouichelist.md, "Saved files: grammar"):
- * first line `#OuicheList compact format 2`, sections `#missing` and `#upgrade`, one line per distinct card:
+ * Reads OuicheListCompact.txt, formats 2 and 3 (docs/spec/ouichelist.md, "Saved files: grammar"):
+ * first line `#OuicheList compact format N`, sections `#Missing` and `#Upgrade` (any case), one line per distinct card:
  * `[Nx]code[,*N][|condition|rarity[|printcode]]`.
  *
  * The whole file is refused (WantedListException) when the first line is not the format line, when the number is not readable or is below OLDEST_VERSION. A file of a

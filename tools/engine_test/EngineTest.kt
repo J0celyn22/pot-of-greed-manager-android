@@ -27,6 +27,8 @@ private class Rig(adaptive: Boolean, settings: ScanSettings = ScanSettings()) {
     var edgeShift = -1               // >= 0: sharp-edged stripes (period 120 px) shifted by this many pixels
     var detectorCalls = 0
     var clock = 0L
+    var budgetTime = 0L              // the engine's real-time clock: advanced by classifierCostMillis per classifier call
+    var classifierCostMillis = 0L
     private val labelCount = 50
     val engine = ScanEngine(
         CardPipeline(
@@ -44,12 +46,14 @@ private class Rig(adaptive: Boolean, settings: ScanSettings = ScanSettings()) {
                 raw
             },
             ClassifierModel {
+                budgetTime += classifierCostMillis
                 val logits = FloatArray(labelCount)
                 logits[7] = Math.log((topProbability / (1 - topProbability) * (labelCount - 1)).toDouble()).toFloat()
                 logits
             },
         ),
         settings,
+        { budgetTime },
     ).also { it.adaptiveRate = adaptive }
 
     fun frame(): RgbImage {
@@ -178,15 +182,43 @@ fun main() {
         val back = rig.step()
         check(back.tracks.size == 1 && back.tracks[0].id != firstId, "T7 new track id after missing 2+ detector runs")
     }
-    // T8: two cards: one classification per detector run
+    // T8: two cards, fast classifier: both are classified on the first eligible frame (budget not spent)
     run {
         val rig = Rig(adaptive = false)
         rig.boxes = listOf(Box640(180f, 320f, 150f, 210f), Box640(460f, 320f, 150f, 210f))
         rig.step()
+        check(rig.engine.classifierCalls == 0, "T8 nothing classified before the cards were seen twice")
         rig.step()
-        check(rig.engine.classifierCalls == 1, "T8 two stable cards: only one classified on the first eligible frame")
+        check(rig.engine.classifierCalls == 2, "T8 two stable cards, fast classifier: both on the first eligible frame (calls=${rig.engine.classifierCalls})")
         rig.step()
-        check(rig.engine.classifierCalls == 2, "T8 the other one on the next frame")
+        check(rig.engine.classifierCalls == 2, "T8 nothing more once both are accepted")
+    }
+    // T8b: five cards, 200 ms per classification, budget 300 ms: two per detector run (the third would start after 400 ms)
+    run {
+        val rig = Rig(adaptive = false)
+        rig.classifierCostMillis = 200
+        rig.boxes = (0 until 5).map { Box640(80f + 120f * it, 320f, 100f, 140f) }
+        rig.step()
+        rig.step()
+        check(rig.engine.classifierCalls == 2, "T8b budget: two classified on the first eligible frame (calls=${rig.engine.classifierCalls})")
+        rig.step()
+        check(rig.engine.classifierCalls == 4, "T8b four after the next frame (calls=${rig.engine.classifierCalls})")
+        rig.step()
+        check(rig.engine.classifierCalls == 5, "T8b all five after the third (calls=${rig.engine.classifierCalls})")
+        val outcome = rig.step()
+        check(outcome.tracks.size == 5 && outcome.tracks.all { it.identification?.accepted == true }, "T8b every card identified")
+    }
+    // T8c: a slow classifier (above the budget) does one per run, as before; the card waiting longest goes first
+    run {
+        val rig = Rig(adaptive = false)
+        rig.classifierCostMillis = 1000
+        rig.boxes = (0 until 3).map { Box640(100f + 200f * it, 320f, 100f, 140f) }
+        rig.step()
+        rig.step()
+        check(rig.engine.classifierCalls == 1, "T8c slow classifier: one per run (calls=${rig.engine.classifierCalls})")
+        rig.step()
+        rig.step()
+        check(rig.engine.classifierCalls == 3 && rig.step().tracks.all { it.identification?.accepted == true }, "T8c the three cards identified over three runs (calls=${rig.engine.classifierCalls})")
     }
     // T9: SCAN mode
     run {
@@ -287,6 +319,80 @@ fun main() {
         rig.patch = true
         val woken = rig.step()
         check(woken.analyzed && !woken.calm, "T13 a local change brings the full rate back at once")
+    }
+    // T19: the 5 tries of a card that does not match reuse its position: the detector runs twice (to track it), not once per try
+    run {
+        val rig = Rig(adaptive = true)
+        rig.boxes = listOf(centerBox)
+        rig.topProbability = 0.02f
+        var frames = 0
+        while (rig.engine.classifierCalls < 10 && frames < 100) {
+            rig.step()
+            frames++
+        }
+        check(rig.engine.classifierCalls == 10 && frames == 6, "T19 5 tries x 2 orientations done in $frames frames, as without the reuse (calls=${rig.engine.classifierCalls})")
+        check(rig.engine.detectorRuns == 2 && rig.engine.reusedDetections == 4, "T19 detector ${rig.engine.detectorRuns} runs, ${rig.engine.reusedDetections} frames on the reused position (was 6 runs)")
+        repeat(40) { rig.step() }
+        check(rig.engine.classifierCalls == 10, "T19 no further tries (calls=${rig.engine.classifierCalls})")
+    }
+    // T20: a local change during the retries brings the detector back at once
+    run {
+        val rig = Rig(adaptive = true)
+        rig.boxes = listOf(centerBox)
+        rig.topProbability = 0.02f
+        repeat(8) { rig.step() }
+        val reusedBefore = rig.engine.reusedDetections
+        val runsBefore = rig.engine.detectorRuns
+        rig.patch = true
+        val outcome = rig.step()
+        check(reusedBefore >= 1 && outcome.analyzed && rig.engine.detectorRuns == runsBefore + 1 && rig.engine.reusedDetections == reusedBefore, "T20 scene change during retries: detector runs (reused before $reusedBefore)")
+    }
+    // T21: a card that appears during the retries is found within reuseMaximumMillis even if the scene check misses it
+    run {
+        val rig = Rig(adaptive = true)
+        rig.boxes = listOf(Box640(180f, 320f, 150f, 210f))
+        rig.topProbability = 0.02f
+        repeat(6) { rig.step() }
+        rig.boxes = listOf(Box640(180f, 320f, 150f, 210f), Box640(460f, 320f, 150f, 210f))
+        var found = false
+        repeat(7) {
+            if (rig.step().tracks.size == 2) {
+                found = true
+            }
+        }
+        check(found, "T21 a second card is tracked within ${ScanSettings().reuseMaximumMillis} ms (+ one frame)")
+    }
+    // T22: a card that moves during the retries is not reclassified on its old position
+    run {
+        val rig = Rig(adaptive = true)
+        rig.boxes = listOf(centerBox)
+        rig.topProbability = 0.02f
+        repeat(8) { rig.step() }
+        rig.boxes = listOf(Box640(450f, 320f))
+        rig.patch = true
+        repeat(2) { rig.step() }
+        rig.patch = false
+        val outcome = rig.step()
+        check(outcome.tracks.size == 1 && outcome.tracks[0].card.box.centerX > 600f, "T22 the track follows the moved card (x=${outcome.tracks.firstOrNull()?.card?.box?.centerX})")
+    }
+    // T23: a card that jumped between two detector runs (not stable yet) while the scene check saw nothing: the retry frames until the next
+    // detector run must not convert the image for nothing (the phone log of 19/12 showed ~45 such frames in a row)
+    run {
+        val rig = Rig(adaptive = true, settings = ScanSettings(maxAttempts = 50))
+        rig.topProbability = 0.02f
+        rig.boxes = listOf(Box640(300f, 320f))
+        repeat(4) { rig.step() }          // classified, not identified: its retries are due
+        rig.boxes = listOf(Box640(420f, 320f))
+        var wastedFrames = 0
+        repeat(40) {
+            val runsBefore = rig.engine.detectorRuns
+            val callsBefore = rig.engine.classifierCalls
+            val outcome = rig.step()
+            if (outcome.analyzed && rig.engine.detectorRuns == runsBefore && rig.engine.classifierCalls == callsBefore) {
+                wastedFrames++
+            }
+        }
+        check(wastedFrames == 0, "T23 no analysed frame without detector run nor classification (wasted=$wastedFrames)")
     }
     // T14: a card that never matches: 5 attempts, then calm rate
     run {
