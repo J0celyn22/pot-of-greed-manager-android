@@ -8,8 +8,11 @@ import io.github.j0celyn22.potofgreedmanager.wanted.WantedOrigin
 import io.github.j0celyn22.potofgreedmanager.wanted.WantedOwnedCopy
 import io.github.j0celyn22.potofgreedmanager.wanted.WantedStatus
 
-/** What the sheet shows for a card. NO_LIST: no OuicheList imported. NOT_NEEDED: the card is not in the list. NEEDED: copies remain. DONE: every line validated. */
-enum class SheetKind { NO_LIST, NOT_NEEDED, NEEDED, DONE }
+/**
+ * What the sheet shows for a card. NO_LIST: no OuicheList imported. NOT_NEEDED: the card is not in the list. NEEDED: copies remain.
+ * DONE: every line validated. NO_MATCH: copies remain but no line asks for the artwork on the table (no Validate; tap another artwork).
+ */
+enum class SheetKind { NO_LIST, NOT_NEEDED, NEEDED, DONE, NO_MATCH }
 
 /** One non-empty piece of information of a line. emphasized: the edition (a printed edition means this one and no other). */
 class DetailField(val label: String, val value: String, val emphasized: Boolean)
@@ -47,7 +50,8 @@ class UncertainCard(val candidateName: String, val scorePercent: Int) : SheetSta
 /**
  * lines: NEEDED = the lines with copies left (the arrows and the swipe move among them); DONE = all lines; otherwise empty.
  * selectedLine = index in lines. artworkImageIds = every artwork of the card in the pack (empty without pack).
- * stale: the card is no longer in view (last seen).
+ * stale: the card is no longer in view (last seen). selectedArtwork = the artwork (1-based) the sheet treats as the one on the table (the user's tap, else the
+ * matcher's confident guess, else null); artworkGuessed = it comes from the matcher. With a selectedArtwork, NEEDED lines are the ones that accept it.
  */
 class CardSheet(
     val passcode: String,
@@ -57,13 +61,15 @@ class CardSheet(
     val lines: List<LineView>,
     val selectedLine: Int,
     val artworkImageIds: List<String>,
+    val selectedArtwork: Int? = null,
+    val artworkGuessed: Boolean = false,
 ) : SheetState {
     val selected: LineView?
         get() = if (kind == SheetKind.NEEDED) lines.getOrNull(selectedLine) else null
 
-    /** The image to show large: the needed artwork of the selected line, else artwork 1. */
+    /** The image to show large: the artwork on the table when known, else the needed artwork of the selected line, else artwork 1. */
     val largeImageId: String?
-        get() = selected?.neededImageId ?: artworkImageIds.firstOrNull()
+        get() = selectedArtwork?.let { artworkImageIds.getOrNull(it - 1) } ?: selected?.neededImageId ?: artworkImageIds.firstOrNull()
 
     /** Whether artwork number `number` (1-based) is acceptable for the selected line. */
     fun isArtworkNeeded(number: Int): Boolean {
@@ -96,20 +102,36 @@ object ResultSheetBuilder {
         val stale = session.currentTrackId == null
         val names = CardNaming.resolve(card.passcode, card.labelName, database, settings)
         val artworkImageIds = database?.artworkImageIds(card.passcode) ?: emptyList()
+        val artwork = ResultSession.artworkNumber(session)?.takeIf { it in 1..artworkImageIds.size }
+        val guessed = artwork != null && ResultSession.artworkGuessed(session)
         if (wantedList == null) {
-            return CardSheet(card.passcode, names, stale, SheetKind.NO_LIST, emptyList(), 0, artworkImageIds)
+            return CardSheet(card.passcode, names, stale, SheetKind.NO_LIST, emptyList(), 0, artworkImageIds, artwork, guessed)
         }
         val entries = wantedList.entriesForPasscode(card.passcode)
         if (entries.isEmpty()) {
-            return CardSheet(card.passcode, names, stale, SheetKind.NOT_NEEDED, emptyList(), 0, artworkImageIds)
+            return CardSheet(card.passcode, names, stale, SheetKind.NOT_NEEDED, emptyList(), 0, artworkImageIds, artwork, guessed)
         }
         val open = entries.filter { validation.remaining(it) > 0 }
         if (open.isEmpty()) {
             val lines = entries.mapIndexed { position, entry -> lineView(entry, validation, position, entries.size, artworkImageIds) }
-            return CardSheet(card.passcode, names, stale, SheetKind.DONE, lines, 0, artworkImageIds)
+            return CardSheet(card.passcode, names, stale, SheetKind.DONE, lines, 0, artworkImageIds, artwork, guessed)
         }
-        val lines = open.mapIndexed { position, entry -> lineView(entry, validation, position, open.size, artworkImageIds) }
-        return CardSheet(card.passcode, names, stale, SheetKind.NEEDED, lines, selectedLineIndex(lines, session.selectedEntryIndex), artworkImageIds)
+        if (artwork == null) {
+            val lines = open.mapIndexed { position, entry -> lineView(entry, validation, position, open.size, artworkImageIds) }
+            return CardSheet(card.passcode, names, stale, SheetKind.NEEDED, lines, selectedLineIndex(lines, session.selectedEntryIndex), artworkImageIds, null, false)
+        }
+        val accepting = linesAcceptingArtwork(open, artwork)
+        if (accepting.isEmpty()) {
+            return CardSheet(card.passcode, names, stale, SheetKind.NO_MATCH, emptyList(), 0, artworkImageIds, artwork, guessed)
+        }
+        val lines = accepting.mapIndexed { position, entry -> lineView(entry, validation, position, accepting.size, artworkImageIds) }
+        val chosen = lines.indexOfFirst { it.entryIndex == session.selectedEntryIndex }
+        return CardSheet(card.passcode, names, stale, SheetKind.NEEDED, lines, if (chosen >= 0) chosen else 0, artworkImageIds, artwork, guessed)
+    }
+
+    /** The open lines that accept artwork `artwork`: the ones asking for exactly it first, then the ones that take any artwork (file order inside each group). */
+    private fun linesAcceptingArtwork(open: List<WantedEntry>, artwork: Int): List<WantedEntry> {
+        return open.filter { it.artwork == artwork } + open.filter { it.artwork == null }
     }
 
     /** The chosen line; when it was completed meanwhile, the next open line after it (file order), else the first one. */

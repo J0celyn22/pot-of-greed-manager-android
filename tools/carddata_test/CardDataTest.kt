@@ -314,6 +314,13 @@ fun main(arguments: Array<String>) {
         }
         println("REAL: fact keys found (count of cards): " + factKeys.entries.sortedBy { it.key }.joinToString { "${it.key}=${it.value}" })
         println("REAL: cards with several Konami IDs: " + built.index.cards.count { it.konamiIds.size > 1 })
+        val severalArtworks = realSource.cards.filter { it.imageIds.size > 1 }
+        val extraImages = severalArtworks.sumOf { it.imageIds.size - 1 }
+        val artworksDifferent = realSource.cards.filter { built.index.card(it.passcode)?.imageIds != it.imageIds }
+        val imagesNotResolving = realSource.cards.sumOf { source -> source.imageIds.count { built.index.passcodeForImageId(it) != source.passcode } }
+        println("REAL: cards with several artworks ${severalArtworks.size} (extra images $extraImages), cards whose artworks differ from the source ${artworksDifferent.size}, image ids not resolving to their card $imagesNotResolving")
+        check("real: every card keeps its artworks in source order", artworksDifferent.isEmpty())
+        check("real: every image id resolves to its main pass code", imagesNotResolving == 0)
         println("REAL: build total ${System.currentTimeMillis() - started} ms")
         val orderPath = arguments.getOrNull(2)
         if (orderPath != null && File(orderPath).exists()) {

@@ -148,6 +148,7 @@ fun ScannerScreen(controller: ScannerController, lifecycleOwner: LifecycleOwner)
             binderSummary = if (marks.size > 1) BoxMarks.summarize(marks.values).text() else null,
             onToggleExpanded = { sheetExpanded = !sheetExpanded },
             onSelectEntry = { entryIndex -> controller.selectEntry(entryIndex) },
+            onSelectArtwork = { number -> controller.selectArtwork(number) },
             onValidate = { entryIndex -> controller.validateEntry(entryIndex) },
             modifier = Modifier.align(Alignment.BottomCenter),
         )

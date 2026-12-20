@@ -9,6 +9,7 @@ import io.github.j0celyn22.potofgreedmanager.display.CardSheet
 import io.github.j0celyn22.potofgreedmanager.display.DisplaySettings
 import io.github.j0celyn22.potofgreedmanager.display.IdentifiedCard
 import io.github.j0celyn22.potofgreedmanager.display.IdentifiedCards
+import io.github.j0celyn22.potofgreedmanager.pipeline.ArtworkGuess
 import io.github.j0celyn22.potofgreedmanager.display.MarkKind
 import io.github.j0celyn22.potofgreedmanager.display.NothingYet
 import io.github.j0celyn22.potofgreedmanager.display.ResultSession
@@ -143,6 +144,43 @@ fun main(arguments: Array<String>) {
     sheet = ResultSheetBuilder.build(session, list, validation, database, settings) as CardSheet
     check("every line validated is done", sheet.kind == SheetKind.DONE && sheet.lines.size == 2 && sheet.selected == null)
     check("done card shows artwork 1", sheet.largeImageId == "46986414")
+
+    // --- the artwork on the table (`[S4-108]`): the matcher's guess, the user's tap, the lines that accept it ---
+    val artworkBase = ResultSession.onFrame(SessionState(), listOf(card(7, "46986414", 300f, 200f)), null, 600, 400)
+    fun artworkSheet(state: SessionState, validationState: ValidationState = ValidationState.EMPTY): CardSheet {
+        return ResultSheetBuilder.build(state, list, validationState, database, settings) as CardSheet
+    }
+    var artworkSheet = artworkSheet(artworkBase)
+    check("no guess: nothing preselected, both lines, as before", artworkSheet.selectedArtwork == null && artworkSheet.lines.size == 2 && !artworkSheet.artworkGuessed)
+    val unsureGuess = ResultSession.withGuess(artworkBase, 7, ArtworkGuess(1, 0.5f, 0.02f, false))
+    artworkSheet = artworkSheet(unsureGuess)
+    check("an unconfident guess preselects nothing and shows the first artwork", artworkSheet.selectedArtwork == null && artworkSheet.largeImageId == "46986414" && artworkSheet.lines.size == 2)
+    val guessTwo = ResultSession.withGuess(artworkBase, 7, ArtworkGuess(1, 0.8f, 0.3f, true))
+    artworkSheet = artworkSheet(guessTwo)
+    check("guess artwork 2: preselected and shown", artworkSheet.selectedArtwork == 2 && artworkSheet.artworkGuessed && artworkSheet.largeImageId == "46986415")
+    check("guess artwork 2: the line asking for it comes first and is selected", artworkSheet.lines.size == 2 && artworkSheet.selected!!.neededArtwork == 2 && artworkSheet.lines[1].neededArtwork == null)
+    val guessThree = ResultSession.withGuess(artworkBase, 7, ArtworkGuess(2, 0.8f, 0.3f, true))
+    artworkSheet = artworkSheet(guessThree)
+    check("guess artwork 3: only the any-artwork line accepts it", artworkSheet.lines.size == 1 && artworkSheet.selected!!.neededArtwork == null && artworkSheet.largeImageId == "46986416")
+    val tappedOne = ResultSession.selectArtwork(guessTwo, 1)
+    artworkSheet = artworkSheet(tappedOne)
+    check("a tap replaces the guess", artworkSheet.selectedArtwork == 1 && !artworkSheet.artworkGuessed && artworkSheet.lines.size == 1 && artworkSheet.largeImageId == "46986414")
+    val laterGuess = ResultSession.withGuess(tappedOne, 7, ArtworkGuess(2, 0.9f, 0.4f, true))
+    check("a guess arriving after a tap does not undo it", artworkSheet(laterGuess).selectedArtwork == 1)
+    val onlyArtworkTwoLeft = ValidationState.EMPTY.withValidated(list.entries.first { it.artwork == null && it.passcode == "46986414" })!!.withValidated(list.entries.first { it.artwork == null && it.passcode == "46986414" })!!
+    artworkSheet = artworkSheet(guessThree, onlyArtworkTwoLeft)
+    check("no line asks for artwork 3: no match, no line to validate", artworkSheet.kind == SheetKind.NO_MATCH && artworkSheet.selected == null && artworkSheet.lines.isEmpty() && artworkSheet.selectedArtwork == 3)
+    artworkSheet = artworkSheet(ResultSession.selectArtwork(guessThree, 2), onlyArtworkTwoLeft)
+    check("tapping an artwork a line asks for brings the line back", artworkSheet.kind == SheetKind.NEEDED && artworkSheet.selected!!.neededArtwork == 2)
+    val otherTrack = ResultSession.onFrame(tappedOne, listOf(card(8, "46986414", 300f, 200f)), null, 600, 400)
+    check("the same card put down again is identified again: no memory of the tap or the guess", ResultSession.artworkNumber(otherTrack) == null && artworkSheet(otherTrack).lines.size == 2)
+    val leftView = ResultSession.onFrame(guessTwo, emptyList(), null, 600, 400)
+    check("the card left the view: the sheet keeps its artwork", artworkSheet(leftView).stale && artworkSheet(leftView).selectedArtwork == 2)
+    var manyGuesses = SessionState(shownTrackId = 100)
+    for (track in 1..30) {
+        manyGuesses = ResultSession.withGuess(manyGuesses, track, ArtworkGuess(0, 0.5f, 0.2f, true))
+    }
+    check("old guesses are dropped", manyGuesses.guesses.size == 16 && manyGuesses.guesses.containsKey(30) && !manyGuesses.guesses.containsKey(1))
 
     // --- a card with three lines: completing a line moves to the next open line after it ---
     val threeLines = listOfEntries(entry(0, "777", 1, rarity = "C"), entry(1, "777", 1, rarity = "R"), entry(2, "777", 1, rarity = "SR"))

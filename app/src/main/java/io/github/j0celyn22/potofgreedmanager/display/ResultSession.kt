@@ -1,6 +1,7 @@
 package io.github.j0celyn22.potofgreedmanager.display
 
 import io.github.j0celyn22.potofgreedmanager.carddata.CardCatalog
+import io.github.j0celyn22.potofgreedmanager.pipeline.ArtworkGuess
 import io.github.j0celyn22.potofgreedmanager.scan.CardLabel
 import io.github.j0celyn22.potofgreedmanager.scan.FrameOutcome
 import kotlin.math.roundToInt
@@ -26,10 +27,15 @@ data class UnsureCandidate(val name: String, val scorePercent: Int)
 /** The card the sheet keeps showing after it left the view. */
 data class LastCard(val passcode: String, val labelName: String)
 
+/** The artwork (1-based) the user tapped for the card of one track. A new track (the same card put down again) starts without choice. */
+data class ArtworkChoice(val trackId: Int, val number: Int)
+
 /**
  * What the result sheet is about. currentTrackId != null: that identified card is in view; null: the sheet shows lastCard
  * (the last identified card, kept until another one is identified). selectedTrackId = a card the user tapped (kept while its track
  * lives). selectedEntryIndex = the wanted line chosen with the arrows or the swipe (null: the first line).
+ * shownTrackId = the track of the card the sheet shows (kept after it left the view). guesses = the artwork matcher's result by track id;
+ * artworkChoice = the artwork the user tapped (`[S4-108]`).
  */
 data class SessionState(
     val currentTrackId: Int? = null,
@@ -37,6 +43,9 @@ data class SessionState(
     val lastCard: LastCard? = null,
     val unsure: UnsureCandidate? = null,
     val selectedEntryIndex: Int? = null,
+    val shownTrackId: Int? = null,
+    val guesses: Map<Int, ArtworkGuess> = emptyMap(),
+    val artworkChoice: ArtworkChoice? = null,
 )
 
 /** Reads the identified cards of a frame (the only place where the display code touches the scan types). */
@@ -115,10 +124,48 @@ object ResultSession {
         return previous.copy(selectedEntryIndex = entryIndex)
     }
 
+    /** The user tapped artwork `number` (1-based) of the card shown: it replaces the matcher's guess, and the line is chosen again for it. */
+    fun selectArtwork(previous: SessionState, number: Int): SessionState {
+        val track = previous.shownTrackId ?: return previous
+        return previous.copy(artworkChoice = ArtworkChoice(track, number), selectedEntryIndex = null)
+    }
+
+    /** The matcher's result for a track. When it is for the card shown and the user has not chosen an artwork, the line is chosen again for it. */
+    fun withGuess(previous: SessionState, trackId: Int, guess: ArtworkGuess): SessionState {
+        val kept = LinkedHashMap(previous.guesses)
+        kept.remove(trackId)
+        kept[trackId] = guess
+        while (kept.size > MAX_GUESSES) {
+            kept.remove(kept.keys.first())
+        }
+        val reselect = trackId == previous.shownTrackId && previous.artworkChoice?.trackId != trackId && guess.confident
+        return previous.copy(guesses = kept, selectedEntryIndex = if (reselect) null else previous.selectedEntryIndex)
+    }
+
+    /** The artwork the sheet treats as the one on the table: the user's tap, else the matcher's guess when it is confident, else null. */
+    fun artworkNumber(state: SessionState): Int? {
+        val track = state.shownTrackId ?: return null
+        val choice = state.artworkChoice
+        if (choice != null && choice.trackId == track) {
+            return choice.number
+        }
+        val guess = state.guesses[track] ?: return null
+        return if (guess.confident) guess.index + 1 else null
+    }
+
+    /** Whether the artwork of artworkNumber comes from the matcher (the user has not tapped one for this card). */
+    fun artworkGuessed(state: SessionState): Boolean {
+        val track = state.shownTrackId ?: return false
+        return state.artworkChoice?.trackId != track && artworkNumber(state) != null
+    }
+
+    private const val MAX_GUESSES = 16
+
     private fun show(previous: SessionState, card: IdentifiedCard): SessionState {
         val sameCard = previous.lastCard?.passcode == card.passcode
         return previous.copy(
             currentTrackId = card.trackId,
+            shownTrackId = card.trackId,
             lastCard = LastCard(card.passcode, card.labelName),
             selectedEntryIndex = if (sameCard) previous.selectedEntryIndex else null,
         )

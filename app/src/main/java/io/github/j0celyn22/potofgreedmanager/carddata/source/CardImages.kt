@@ -56,6 +56,15 @@ class DownloadingImageSource(
         return file(imageId, size).length() > 0
     }
 
+    override fun holds(imageId: String, size: ImageSize): Boolean {
+        return isHeld(imageId, size)
+    }
+
+    override fun loadHeld(imageId: String, size: ImageSize): ByteArray? {
+        val held = file(imageId, size)
+        return if (held.length() > 0) held.readBytes() else null
+    }
+
     override fun load(imageId: String, preferred: ImageSize): ByteArray? {
         val other = if (preferred == ImageSize.FULL) ImageSize.SMALL else ImageSize.FULL
         if (!isHeld(imageId, preferred)) {

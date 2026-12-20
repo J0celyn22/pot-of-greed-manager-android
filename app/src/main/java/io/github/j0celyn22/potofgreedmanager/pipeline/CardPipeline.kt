@@ -22,6 +22,8 @@ class Identification(
     val top: List<LabelScore>,
     val accepted: Boolean,
     val classifierCalls: Int,
+    /** The upright 224x224 crop that gave `top` (what the artwork matcher compares); null when not kept. */
+    val upright: RgbImage? = null,
 )
 
 /**
@@ -46,13 +48,16 @@ class CardPipeline(private val detector: DetectorModel, private val classifier: 
     fun identify(image: RgbImage, card: DetectedCard): Identification? {
         val crop = PerspectiveCrop.warp(image, card.corners) ?: return null
         var bestOrientation: CropOrientation? = null
+        var bestUpright: RgbImage? = null
         var bestTop: List<LabelScore> = emptyList()
         var calls = 0
         for (orientation in PerspectiveCrop.candidateOrientations(card.box)) {
             calls++
-            val top = classify(PerspectiveCrop.rotate(crop, orientation))
+            val upright = PerspectiveCrop.rotate(crop, orientation)
+            val top = classify(upright)
             if (bestOrientation == null || top[0].score > bestTop[0].score) {
                 bestOrientation = orientation
+                bestUpright = upright
                 bestTop = top
             }
             if (top[0].score.toDouble() >= SCORE_THRES) {
@@ -64,6 +69,7 @@ class CardPipeline(private val detector: DetectorModel, private val classifier: 
             top = bestTop,
             accepted = bestTop[0].score.toDouble() >= SCORE_THRES,
             classifierCalls = calls,
+            upright = bestUpright,
         )
     }
 

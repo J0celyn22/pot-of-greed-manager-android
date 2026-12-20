@@ -7,4 +7,14 @@ enum class ImageSize { SMALL, FULL }
 interface CardImageSource {
     /** The image of this id in the preferred size, else in the other size, else null. */
     fun load(imageId: String, preferred: ImageSize): ByteArray?
+
+    /** Whether the image of this id is already on the phone in this size (never downloads). The default knows nothing. */
+    fun holds(imageId: String, size: ImageSize): Boolean {
+        return false
+    }
+
+    /** The bytes of the image in this size when it is already on the phone, else null. Never downloads (the artwork matcher must not use the network). */
+    fun loadHeld(imageId: String, size: ImageSize): ByteArray? {
+        return null
+    }
 }

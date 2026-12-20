@@ -3,6 +3,7 @@ package io.github.j0celyn22.potofgreedmanager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -57,8 +58,8 @@ private const val VIEWER_IMAGE_WIDTH_DP = 300
 
 /**
  * The result sheet (docs/spec/mobile-display.md). Collapsed: one strip. Expanded: names, the needed artwork large with arrows (or a swipe)
- * between the wanted lines, the details of the line, a row of all artworks of the card, Validate. Tapping the large image or an artwork opens
- * a viewer. A card that left the view stays, dimmed ("last seen").
+ * between the wanted lines, the details of the line, a row of all artworks of the card, Validate. Tapping the large image or double-tapping an artwork opens
+ * a viewer; a single tap on an artwork says that it is the one on the table (`[S4-108]`). A card that left the view stays, dimmed ("last seen").
  */
 @Composable
 fun ResultSheet(
@@ -70,6 +71,7 @@ fun ResultSheet(
     onToggleExpanded: () -> Unit,
     onSelectEntry: (Int) -> Unit,
     onValidate: (Int) -> Unit,
+    onSelectArtwork: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -95,7 +97,7 @@ fun ResultSheet(
                 )
             }
             is CardSheet -> {
-                CardSheetContent(state, pack, expanded, binderSummary, onSelectEntry, onValidate)
+                CardSheetContent(state, pack, expanded, binderSummary, onSelectEntry, onValidate, onSelectArtwork)
             }
         }
     }
@@ -137,6 +139,7 @@ private fun CardSheetContent(
     binderSummary: String?,
     onSelectEntry: (Int) -> Unit,
     onValidate: (Int) -> Unit,
+    onSelectArtwork: (Int) -> Unit,
 ) {
     var viewerStart by remember(sheet.passcode) { mutableStateOf<Int?>(null) }
     val openViewer: (Int) -> Unit = { index ->
@@ -151,9 +154,10 @@ private fun CardSheetContent(
         when (sheet.kind) {
             SheetKind.NEEDED -> NeededZone(sheet, pack, openViewer, onSelectEntry, onValidate)
             SheetKind.DONE -> DoneLines(sheet)
+            SheetKind.NO_MATCH -> NoMatchZone(sheet, pack, openViewer)
             SheetKind.NOT_NEEDED, SheetKind.NO_LIST -> PlainZone(sheet, pack, openViewer)
         }
-        ArtworkRow(sheet, pack, openViewer)
+        ArtworkRow(sheet, pack, openViewer, onSelectArtwork)
     }
     val start = viewerStart
     if (start != null) {
@@ -179,6 +183,7 @@ private fun SheetHeader(sheet: CardSheet) {
             SheetKind.NEEDED -> Badge("x${selected?.remaining ?: 0} left", NEEDED_COLOR)
             SheetKind.DONE -> Badge("done", DONE_COLOR)
             SheetKind.NOT_NEEDED -> Badge("not in the list", NOT_NEEDED_COLOR)
+            SheetKind.NO_MATCH -> Badge("no match", NOT_NEEDED_COLOR)
             SheetKind.NO_LIST -> Badge("no list imported", DONE_COLOR)
         }
     }
@@ -201,6 +206,7 @@ private fun CollapsedStrip(sheet: CardSheet, binderSummary: String?, onValidate:
                 line != null -> line.summary.ifEmpty { "any quality, any artwork" }
                 sheet.kind == SheetKind.DONE -> "all copies validated"
                 sheet.kind == SheetKind.NOT_NEEDED -> "Not in the OuicheList"
+                sheet.kind == SheetKind.NO_MATCH -> "No line asks for artwork #${sheet.selectedArtwork}"
                 else -> "No OuicheList imported"
             }
             Text(text, color = Color.White, fontSize = 13.sp, maxLines = 2)
@@ -260,14 +266,14 @@ private fun NeededZone(
             TextButton(onClick = goPrevious, enabled = sheet.canGoPrevious) { Text("‹", fontSize = 28.sp) }
         }
         CardImage(
-            imageId = line.neededImageId,
+            imageId = sheet.largeImageId,
             pack = pack,
             size = ImageSize.FULL,
             width = LARGE_IMAGE_WIDTH_DP.dp,
-            modifier = Modifier.clickable { openViewer(imageIndex(sheet, line)) },
+            modifier = Modifier.clickable { openViewer(imageIndex(sheet)) },
             borderColor = ACCENT_COLOR,
             borderWidth = 2.dp,
-            placeholder = line.neededArtwork?.let { "art #$it" } ?: "",
+            placeholder = (sheet.selectedArtwork ?: line.neededArtwork)?.let { "art #$it" } ?: "",
         )
         Column(Modifier.weight(1f).padding(start = 10.dp)) {
             if (line.total > 1) {
@@ -292,9 +298,9 @@ private fun NeededZone(
     }
 }
 
-/** Index of the line's image among the artworks of the card (0 when unknown). */
-private fun imageIndex(sheet: CardSheet, line: LineView): Int {
-    return sheet.artworkImageIds.indexOf(line.neededImageId).coerceAtLeast(0)
+/** Index of the large image among the artworks of the card (0 when unknown). */
+private fun imageIndex(sheet: CardSheet): Int {
+    return sheet.artworkImageIds.indexOf(sheet.largeImageId).coerceAtLeast(0)
 }
 
 @Composable
@@ -321,6 +327,24 @@ private fun DoneLines(sheet: CardSheet) {
     }
 }
 
+/** The card is wanted, but no line asks for the artwork on the table: no Validate. Tapping another artwork in the row below chooses the line again. */
+@Composable
+private fun NoMatchZone(sheet: CardSheet, pack: CardPack?, openViewer: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        CardImage(
+            imageId = sheet.largeImageId,
+            pack = pack,
+            size = ImageSize.FULL,
+            width = LARGE_IMAGE_WIDTH_DP.dp,
+            modifier = Modifier.clickable { openViewer(imageIndex(sheet)) },
+        )
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Text("No line of the OuicheList asks for artwork #${sheet.selectedArtwork}", color = Color.White)
+            Text("Tap the artwork a line asks for, below.", color = DIMMED_TEXT, fontSize = 12.sp)
+        }
+    }
+}
+
 @Composable
 private fun PlainZone(sheet: CardSheet, pack: CardPack?, openViewer: (Int) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -329,7 +353,7 @@ private fun PlainZone(sheet: CardSheet, pack: CardPack?, openViewer: (Int) -> Un
             pack = pack,
             size = ImageSize.FULL,
             width = LARGE_IMAGE_WIDTH_DP.dp,
-            modifier = Modifier.clickable { openViewer(0) },
+            modifier = Modifier.clickable { openViewer(imageIndex(sheet)) },
         )
         Text(
             if (sheet.kind == SheetKind.NOT_NEEDED) "Not in the OuicheList" else "No OuicheList imported (use Import at the top)",
@@ -339,27 +363,42 @@ private fun PlainZone(sheet: CardSheet, pack: CardPack?, openViewer: (Int) -> Un
     }
 }
 
-/** All artworks of the card, small; the ones the selected line accepts have an accent border. A swipe on the row scrolls the row. */
+/**
+ * All artworks of the card, small; the ones the selected line accepts have an accent border, the one on the table (the camera's guess or the user's tap) a
+ * white one. A single tap says "this is the artwork on the table"; a double tap opens the viewer. A swipe on the row scrolls the row.
+ */
 @Composable
-private fun ArtworkRow(sheet: CardSheet, pack: CardPack?, openViewer: (Int) -> Unit) {
+private fun ArtworkRow(sheet: CardSheet, pack: CardPack?, openViewer: (Int) -> Unit, onSelectArtwork: (Int) -> Unit) {
     if (sheet.artworkImageIds.size < 2) {
         return
     }
-    Text("Artworks of this card (${sheet.artworkImageIds.size})", color = DIMMED_TEXT, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+    val title = "Artworks of this card (${sheet.artworkImageIds.size})" + if (sheet.artworkGuessed) " - looks like #${sheet.selectedArtwork}" else ""
+    Text(title, color = DIMMED_TEXT, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.padding(top = 2.dp)) {
         itemsIndexed(sheet.artworkImageIds) { index, imageId ->
             val needed = sheet.isArtworkNeeded(index + 1)
+            val onTable = sheet.selectedArtwork == index + 1
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 CardImage(
                     imageId = imageId,
                     pack = pack,
                     size = ImageSize.SMALL,
                     width = THUMBNAIL_WIDTH_DP.dp,
-                    modifier = Modifier.clickable { openViewer(index) },
-                    borderColor = if (needed) ACCENT_COLOR else DIMMED_TEXT,
-                    borderWidth = if (needed) 2.dp else 1.dp,
+                    modifier = Modifier.pointerInput(index) {
+                        detectTapGestures(
+                            onTap = { onSelectArtwork(index + 1) },
+                            onDoubleTap = { openViewer(index) },
+                        )
+                    },
+                    borderColor = if (onTable) Color.White else if (needed) ACCENT_COLOR else DIMMED_TEXT,
+                    borderWidth = if (onTable) 3.dp else if (needed) 2.dp else 1.dp,
                 )
-                Text("#${index + 1}", color = if (needed) ACCENT_COLOR else DIMMED_TEXT, fontSize = 11.sp)
+                Text(
+                    "#${index + 1}",
+                    color = if (onTable) Color.White else if (needed) ACCENT_COLOR else DIMMED_TEXT,
+                    fontSize = 11.sp,
+                    fontWeight = if (onTable) FontWeight.Bold else FontWeight.Normal,
+                )
             }
         }
     }

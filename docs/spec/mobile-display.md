@@ -1,6 +1,6 @@
 # Mobile display (result sheet and card data)
 
-Status: DRAFT 12, 19/12/2026 (decision numbers moved to `[S4-102]`–`[S4-106]`: the Desktop conversation had used `[S4-96]`–`[S4-101]`). DRAFT 11, 19/12/2026 (`[S4-106]`: retries reuse the card positions). DRAFT 10 (`[S4-105]`: several cards classified per detector run). DRAFT 9 (`[S4-104]`: no Live/Scan button, no Single/Binder button). DRAFT 8, 17/12/2026 (DRAFT 7 aligned on the saved-file grammar of `ouichelist.md` and on the Desktop code; `[S4-102]`, the detailed file is read: sections 1, 2 and 5). DRAFT 7, 16/12/2026 (DRAFT 6 plus: decisions `[S4-91]` to `[S4-95]`, the compact format 3 of the Desktop `[S4-90]`, the detailed file as next work, section 5.3). DRAFT 6, 13/12/2026: the new card data validated on the owner's phone, first-download question, build, names in two languages, images. Decisions of the design discussion (roadmap 06/12/2026, V1 Android app), revised for the owner's decisions of
+Status: DRAFT 13, 20/12/2026 (`[S4-107]`: a scanned label code is resolved to the card's main pass code; `[S4-108]`: artwork correspondence specified, section 6, to be proven before it is built). DRAFT 12, 19/12/2026 (decision numbers moved to `[S4-102]`–`[S4-106]`: the Desktop conversation had used `[S4-96]`–`[S4-101]`). DRAFT 11, 19/12/2026 (`[S4-106]`: retries reuse the card positions). DRAFT 10 (`[S4-105]`: several cards classified per detector run). DRAFT 9 (`[S4-104]`: no Live/Scan button, no Single/Binder button). DRAFT 8, 17/12/2026 (DRAFT 7 aligned on the saved-file grammar of `ouichelist.md` and on the Desktop code; `[S4-102]`, the detailed file is read: sections 1, 2 and 5). DRAFT 7, 16/12/2026 (DRAFT 6 plus: decisions `[S4-91]` to `[S4-95]`, the compact format 3 of the Desktop `[S4-90]`, the detailed file as next work, section 5.3). DRAFT 6, 13/12/2026: the new card data validated on the owner's phone, first-download question, build, names in two languages, images. Decisions of the design discussion (roadmap 06/12/2026, V1 Android app), revised for the owner's decisions of
 11-12/12/2026: **no card pack from the Desktop** (`[S4-77]`), the phone builds its own card database, and it reads the **compact OuicheList**
 `OuicheListCompact.txt` (`[S4-81]`). Version 4 of the app (`display_delivery_4_cumulative`) was built and run by the owner on the Redmi Note 13 Pro+
 **without a card pack**: the sheet, marks, arrows and Settings work, small interface tweaks are expected. Everything involving card images
@@ -142,10 +142,29 @@ Requirements of the display on that database:
 
 - **Origin and owned copies in V1**: dropped (see 5.1), to confirm with the owner.
 - **Edition in the compact file: decided `[S4-91]`** (optional fourth field, only when a specific edition is required); until the Desktop writes it, no edition is shown.
-- **Which artwork is on the table**: the classifier cannot tell artworks apart (`label_check.py`, 05/12/2026: 13,968 labels, 13,961 distinct
-  passcodes, all main card ids, none an alternate-artwork id). Only 125 of 14,711 cards have several artworks (172 extra images). A second step
-  comparing the scanned crop with the identified card's own artworks is possible but unproven; if it works, the sheet shows "looks like #2:
-  match" on the artwork row (a suggestion, never an automatic validation). Not built.
+- **Which artwork is on the table** (`[S4-108]`, built, thresholds provisional). The classifier cannot tell artworks apart (`label_check.py`, 05/12/2026:
+  13,968 labels, 13,961 distinct pass codes; one label per card). Only 125 of 14,735 cards have several artworks (172 extra images). A label code is resolved to the
+  main pass code first (`[S4-107]`).
+  - **When it runs**: once per track, when its identification is accepted, for every card that has two or more artworks and whose artwork images are all on
+    the phone (small size, else full size). Never downloads, never on every frame; a card whose images are not all held yet is looked at again on a later frame.
+    A new track (the same card put down again) is identified again: no memory of an earlier guess or tap.
+  - **How** (`ArtworkMatcher`, pure Kotlin on pixel arrays): the upright 224x224 crop the pipeline already gives to the classifier and each artwork's image are cut to the same
+    window (x 14% to 86%, y 22% to 56% of the card: the part that is artwork for every frame type, so the phone does not need the frame type), reduced to a 24x24 grey grid
+    and a 6x6 colour grid, normalised, and compared by correlation (70% grey, 30% colour). The scan is compared at 9 small shifts of the window (+-3% across, +-4% down)
+    and the best score counts. Result: best artwork, its score, its margin over the second. Confident = margin >= 0.10 and score >= 0.30 (provisional).
+  - **Display**: when confident, the guessed artwork is **preselected**: its image is the large image next to the name, it has a white border in the artworks row
+    ("Artworks of this card (N) - looks like #k"). Not confident: nothing preselected, the sheet shows the needed artwork of the selected line, else artwork 1, as before.
+  - **Artworks row**: a single tap on an artwork selects it (replaces the guess; the line is chosen again); a double tap opens the enlarged view (details pane).
+    The large image next to the name still opens it with one tap.
+  - **Lines and Validate**: with an artwork selected, the lines offered are the open lines that accept it: the lines asking for exactly this artwork first, then the lines that
+    take any artwork (file order inside each group); the first one is selected, the arrows still move among them, a line chosen by hand stays while it accepts the artwork.
+    Validate removes a copy of the selected line, so a specific line is used before an any-artwork line. If no open line accepts the artwork, the card is a **no match**
+    (kind NO_MATCH: no Validate, message "No line asks for artwork #k"); tapping an artwork that a line asks for brings that line back.
+  - **Measured, 20/12/2026** (phone photos of the Desktop's images shown on a screen, 36 artworks of 10 cards, each photo compared with the artworks of its own
+    card, rectified automatically with OpenCV, so cruder than the app's pipeline): one fixed alignment 31/36 correct (not enough); with the 9 shifts 36/36, margin at least 0.15,
+    score at least 0.34; with the true artwork removed, 2 of 26 cases still passed the thresholds (a wrong preselection is possible when the real artwork is not in the
+    database; the user can tap the right one). Limit: the photographed image is the very pixels of the reference; a printed card (colours, foil, glare) will score lower.
+    **To confirm on 3 or 4 printed cards, and set the thresholds again from them.**
 - **7 passcodes have 2 labels** (renamed cards, plus one name with an HTML entity `&amp;`): harmless, the match is by passcode.
 - **750 cards of cardinfo have no classifier label** (about 5%, recent cards): the scanner can never recognise them. The app tells at import how many wanted cards are in that case and lists them in Settings.
 - **Recognition fallback (owner idea, to be specified, not built)**: Draw2 on the card rectangle; no match after a delay: read the name in the top/bottom zones; still nothing: move the camera close and read the print code,

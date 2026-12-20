@@ -12,6 +12,7 @@ import androidx.camera.core.ImageProxy
 import io.github.j0celyn22.potofgreedmanager.display.BoxHitTest
 import io.github.j0celyn22.potofgreedmanager.display.DisplaySettings
 import io.github.j0celyn22.potofgreedmanager.display.IdentifiedCards
+import io.github.j0celyn22.potofgreedmanager.scan.CardLabel
 import io.github.j0celyn22.potofgreedmanager.display.ResultSession
 import io.github.j0celyn22.potofgreedmanager.display.SessionState
 import io.github.j0celyn22.potofgreedmanager.display.UnrecognisableCards
@@ -133,6 +134,12 @@ class ScannerController(private val context: Context) {
     @Volatile
     private var cancelRequested = false
     private val validationSaveExecutor = Executors.newSingleThreadExecutor()
+
+    /** The artwork matcher runs here, once per identified track of a card with several artworks (`[S4-108]`), never on the analysis thread. */
+    private val artworkExecutor = Executors.newSingleThreadExecutor()
+
+    /** Track ids whose artwork was already handled (analysis thread only). */
+    private val artworkHandledTracks = HashSet<Int>()
     private val engineLock = Any()
     private var engine: ScanEngine? = null
     private var models: OnnxModels? = null
@@ -390,6 +397,52 @@ class ScannerController(private val context: Context) {
         mutableState.update { it.copy(session = ResultSession.selectTrack(it.session, trackId, identified)) }
     }
 
+    /** A tap on an artwork of the sheet's row: the artwork on the table is this one (1-based); the line is chosen again for it. */
+    fun selectArtwork(number: Int) {
+        mutableState.update { it.copy(session = ResultSession.selectArtwork(it.session, number)) }
+    }
+
+    /**
+     * For every newly accepted track whose card has several artworks, all on the phone: runs the artwork matcher once, off the analysis thread, and gives the
+     * result to the session. A card whose images are not all held yet is looked at again on a later frame (nothing is downloaded for it).
+     */
+    private fun requestArtworkGuesses(outcome: FrameOutcome, currentLabels: List<String>) {
+        val pack = mutableState.value.cardPack ?: return
+        if (artworkHandledTracks.size > MAX_HANDLED_TRACKS) {
+            artworkHandledTracks.clear()
+        }
+        for (track in outcome.tracks) {
+            val identification = track.identification ?: continue
+            val upright = identification.upright
+            if (!identification.accepted || upright == null || artworkHandledTracks.contains(track.id)) {
+                continue
+            }
+            val label = currentLabels.getOrNull(identification.top[0].labelIndex) ?: continue
+            val passcode = IdentifiedCards.mainPasscode(CardLabel.parse(label).passcode, pack.database)
+            val imageIds = pack.database.artworkImageIds(passcode)
+            if (imageIds.size < 2) {
+                artworkHandledTracks.add(track.id)
+                continue
+            }
+            val guesser = ArtworkGuesser(pack.images)
+            if (!guesser.canGuess(imageIds)) {
+                continue
+            }
+            artworkHandledTracks.add(track.id)
+            val trackId = track.id
+            artworkExecutor.execute {
+                try {
+                    val guess = guesser.guess(upright, imageIds)
+                    if (guess != null) {
+                        mutableState.update { it.copy(session = ResultSession.withGuess(it.session, trackId, guess)) }
+                    }
+                } catch (error: Throwable) {
+                    Log.e(TAG, "artwork guess failed", error)
+                }
+            }
+        }
+    }
+
     /** The arrows / swipe of the sheet: shows this wanted line. */
     fun selectEntry(entryIndex: Int) {
         mutableState.update { it.copy(session = ResultSession.selectEntry(it.session, entryIndex)) }
@@ -550,6 +603,7 @@ class ScannerController(private val context: Context) {
                     detectorRuns = detectorRuns, classifierCalls = classifierCalls, batteryText = batterySummary(),
                 )
             }
+            requestArtworkGuesses(outcome, currentLabels)
         } catch (error: Throwable) {
             Log.e(TAG, "frame analysis failed", error)
             mutableState.update { it.copy(status = "FAILED: ${error.message}") }
@@ -675,6 +729,7 @@ class ScannerController(private val context: Context) {
         const val KEY_LANGUAGE_PRIMARY = "language_primary"
         const val KEY_LANGUAGE_SECONDARY = "language_secondary"
         const val STEP_MINUTES = 3
+        const val MAX_HANDLED_TRACKS = 200
         const val SETTLE_SECONDS = 10
 
         /** Put ONE card in front of the camera (phone on a stand) before starting; the LIVE steps need it. */
