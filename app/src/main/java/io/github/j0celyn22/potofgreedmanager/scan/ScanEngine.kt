@@ -1,8 +1,10 @@
 package io.github.j0celyn22.potofgreedmanager.scan
 
+import io.github.j0celyn22.potofgreedmanager.pipeline.CardFingerprint
 import io.github.j0celyn22.potofgreedmanager.pipeline.CardPipeline
 import io.github.j0celyn22.potofgreedmanager.pipeline.DetectedCard
 import io.github.j0celyn22.potofgreedmanager.pipeline.Identification
+import io.github.j0celyn22.potofgreedmanager.pipeline.PerspectiveCrop
 import io.github.j0celyn22.potofgreedmanager.pipeline.PixelSource
 import io.github.j0celyn22.potofgreedmanager.pipeline.RgbImage
 
@@ -10,7 +12,7 @@ enum class ScanMode { LIVE, SCAN }
 
 enum class ScanPhase { LIVE, SCAN_IDLE, SCAN_RUNNING, SCAN_DONE, SCAN_TIMED_OUT }
 
-class TrackSnapshot(val id: Int, val card: DetectedCard, val identification: Identification?)
+class TrackSnapshot(val id: Int, val card: DetectedCard, val identification: Identification?, val revision: Int = 0)
 
 /**
  * analyzed = the detector ran on this frame. keepScreenAwake = the app should ask Android to keep the screen on
@@ -45,6 +47,15 @@ private class Track(val id: Int, var card: DetectedCard, nowMillis: Long) {
     var attempts = 0
     var classifiedCenterX = 0f
     var classifiedCenterY = 0f
+
+    /** What the card looked like when it was identified (null until then). */
+    var fingerprint: CardFingerprint? = null
+
+    /** Set when something changed in front of the camera: this card is read again (its identification replaced) as soon as it is still. */
+    var recheck = false
+
+    /** Counts the readings that replaced an identification after a change; the app starts its per-card evidence (artwork) over when it differs. */
+    var revision = 0
 
     init {
         place(card)
@@ -93,7 +104,11 @@ private class Track(val id: Int, var card: DetectedCard, nowMillis: Long) {
  * below the threshold, retried every retryMillis up to maxAttempts).
  * SCAN: nothing runs until requestScan(); then it runs at full rate until a card is accepted (or the timeout), then stops
  * and keeps the result.
- * Matching of detections to tracks = nearest centre, as in 7_live_webcam.py (a preview-grade design).
+ * Matching of detections to tracks: nearest centre as in 7_live_webcam.py for a card not identified yet; once identified, a track also remembers what its card looks like
+ * (CardFingerprint, from the image only, nothing from the phone's motion) and follows that card: a different card at the same place is a new track (identified
+ * again), the same card moved to the next slot of a binder keeps its track. An identification with a low score is read again, the best reading kept. When one card
+ * shows a sign of change (replaced, moved to another slot, or looking less like itself while another card has the same label), ALL identified cards are read again
+ * (`[S4-109]`).
  */
 class ScanEngine(
     private val pipeline: CardPipeline,
@@ -212,7 +227,7 @@ class ScanEngine(
         // lastDetectionMillis == Long.MIN_VALUE means "never": subtracting it would overflow, so test it first.
         if (calm && lastDetectionMillis != Long.MIN_VALUE && nowMillis - lastDetectionMillis < settings.calmDetectionIntervalMillis) {
             if (!changed && recropIsDue(nowMillis) && recropWantedTracks(toImage(), nowMillis)) {
-                latestTracks = latestTracks.map { snapshot -> tracks.firstOrNull { it.id == snapshot.id }?.let { TrackSnapshot(it.id, it.card, it.identification) } ?: snapshot }
+                latestTracks = latestTracks.map { snapshot -> tracks.firstOrNull { it.id == snapshot.id }?.let { TrackSnapshot(it.id, it.card, it.identification, it.revision) } ?: snapshot }
             }
             return FrameOutcome(phase, false, latestTracks, isAwake(nowMillis), true, reading.changedBlocks, reading.maxBlockChange, changed, reading.meanLuma, reading.profile)
         }
@@ -225,7 +240,7 @@ class ScanEngine(
         val detections = pipeline.detectCards(image)
         detectorRuns++
         lastDetectionMillis = nowMillis
-        updateTracks(detections, nowMillis)
+        updateTracks(detections, nowMillis, image)
         classifyDueTracks(image, nowMillis)
         if (recropIsDue(nowMillis)) {
             recropWantedTracks(image, nowMillis)
@@ -274,37 +289,92 @@ class ScanEngine(
         return nowMillis - lastActivityMillis < settings.idleScreenTimeoutMillis
     }
 
-    private fun updateTracks(detections: List<DetectedCard>, nowMillis: Long) {
-        val used = HashSet<Int>()
-        for (detection in detections) {
-            var best: Track? = null
-            var bestDistance = Float.MAX_VALUE
+    private class Candidate(val track: Track, val detectionIndex: Int, val score: Float, val jumped: Boolean = false, val similarity: Float = 1f)
+
+    /**
+     * Matches detections to tracks. A track without fingerprint (not identified yet) matches the nearest detection closer than matchDistanceFraction. A track
+     * with one also compares appearance, on every detector run (also the calm ones: a swapped card does not always change the scene check): a detection that does not
+     * look like the card is not this card, and one that does look like it but sits up to jumpDistanceFraction away is this card moved (the next slot of a binder).
+     * Cheapest pairs first.
+     */
+    private fun updateTracks(detections: List<DetectedCard>, nowMillis: Long, image: RgbImage) {
+        val verify = tracks.any { it.fingerprint != null }
+        val prints: List<List<CardFingerprint>> = if (verify) detections.map { fingerprintsOf(image, it) } else emptyList()
+        val candidates = ArrayList<Candidate>()
+        for ((detectionIndex, detection) in detections.withIndex()) {
             for (track in tracks) {
-                if (track.id in used) {
+                val fraction = track.distanceTo(detection) / maxOf(track.size, 1f)
+                val known = track.fingerprint?.takeIf { it.informative }
+                val seen = if (verify) prints[detectionIndex].filter { it.informative } else emptyList()
+                if (known == null || seen.isEmpty()) {
+                    // nothing to compare (not identified yet, or a flat picture): position alone
+                    if (fraction < settings.matchDistanceFraction) {
+                        candidates.add(Candidate(track, detectionIndex, fraction + (if (known == null) UNKNOWN_APPEARANCE_PENALTY else 0f)))
+                    }
                     continue
                 }
-                val distance = track.distanceTo(detection)
-                if (distance < bestDistance && distance < settings.matchDistanceFraction * maxOf(track.size, 1f)) {
-                    best = track
-                    bestDistance = distance
+                val similarity = seen.maxOf { known.similarity(it) }
+                val near = fraction < settings.matchDistanceFraction && similarity >= settings.fingerprintKeepSimilarity
+                val moved = fraction < settings.jumpDistanceFraction && similarity >= settings.fingerprintJumpSimilarity
+                if (near || moved) {
+                    candidates.add(Candidate(track, detectionIndex, fraction + 2f * (1f - similarity), !near, similarity))
                 }
             }
-            if (best == null) {
-                best = Track(nextTrackId++, detection, nowMillis)
-                tracks.add(best)
-                lastActivityMillis = nowMillis                     // a new card in front of the camera counts as activity
-                lastChangeMillis = nowMillis                       // and brings the full detector rate back
-            } else {
-                best.update(detection, nowMillis)
+        }
+        candidates.sortBy { it.score }
+        val usedTracks = HashSet<Int>()
+        val matchedDetections = HashSet<Int>()
+        var changeSeen = false
+        for (candidate in candidates) {
+            if (candidate.track.id in usedTracks || candidate.detectionIndex in matchedDetections) {
+                continue
             }
-            used.add(best.id)
+            if (candidate.jumped || (candidate.similarity < settings.changedSimilarity && sharesLabelWithAnother(candidate.track))) {
+                changeSeen = true
+            }
+            candidate.track.update(detections[candidate.detectionIndex], nowMillis)
+            usedTracks.add(candidate.track.id)
+            matchedDetections.add(candidate.detectionIndex)
+        }
+        val identifiedBefore = tracks.filter { it.identification?.accepted == true }
+        for ((detectionIndex, detection) in detections.withIndex()) {
+            if (detectionIndex in matchedDetections) {
+                continue
+            }
+            if (identifiedBefore.any { it.id !in usedTracks && it.distanceTo(detection) < settings.matchDistanceFraction * maxOf(it.size, 1f) }) {
+                changeSeen = true                                  // a card replaced the one that stood here
+            }
+            val created = Track(nextTrackId++, detection, nowMillis)
+            tracks.add(created)
+            usedTracks.add(created.id)
+            lastActivityMillis = nowMillis                         // a new card in front of the camera counts as activity
+            lastChangeMillis = nowMillis                           // and brings the full detector rate back
         }
         for (track in tracks) {
-            if (track.id !in used) {
+            if (track.id !in usedTracks) {
                 track.missedDetections++
             }
         }
         tracks.removeAll { it.missedDetections >= settings.maxMissedDetections }
+        if (changeSeen) {
+            for (track in tracks) {
+                if (track.identification?.accepted == true) {
+                    track.recheck = true                           // one card changed: read all of them again
+                }
+            }
+        }
+    }
+
+    /** Another identified card in view has the same label as this one (the same card, perhaps another artwork). */
+    private fun sharesLabelWithAnother(track: Track): Boolean {
+        val label = track.identification?.top?.get(0)?.labelIndex ?: return false
+        return tracks.any { it.id != track.id && it.identification?.accepted == true && it.identification?.top?.get(0)?.labelIndex == label }
+    }
+
+    /** The fingerprint of a detected card under each orientation its box allows (the box cannot tell whether the crop is upside down). */
+    private fun fingerprintsOf(image: RgbImage, detection: DetectedCard): List<CardFingerprint> {
+        val crop = PerspectiveCrop.warp(image, detection.corners) ?: return emptyList()
+        return PerspectiveCrop.candidateOrientations(detection.box).map { CardFingerprint.of(PerspectiveCrop.rotate(crop, it)) }
     }
 
     private fun recropIsDue(nowMillis: Long): Boolean {
@@ -318,7 +388,7 @@ class ScanEngine(
         var done = false
         for (track in tracks) {
             val identification = track.identification
-            if (identification == null || !identification.accepted || !wanted.contains(track.id) || track.lastClassifiedMillis == nowMillis ||
+            if (identification == null || !identification.accepted || track.recheck || !wanted.contains(track.id) || track.lastClassifiedMillis == nowMillis ||
                 track.missedDetections > 0 || track.movedSincePreviousFrame > settings.stableMoveFraction * track.size
             ) {
                 continue
@@ -349,12 +419,23 @@ class ScanEngine(
     }
 
     private fun classify(image: RgbImage, chosen: Track, nowMillis: Long) {
-        if (chosen.lastClassifiedMillis != Track.NEVER && chosen.movedSinceClassification() > settings.reclassifyMoveFraction * chosen.size) {
-            chosen.attempts = 0                                    // the card moved: a fresh series of attempts
+        val recheck = chosen.recheck
+        if (recheck || (chosen.lastClassifiedMillis != Track.NEVER && chosen.movedSinceClassification() > settings.reclassifyMoveFraction * chosen.size)) {
+            chosen.attempts = 0                                    // the card moved, or something changed: a fresh series of attempts
         }
         val identification = pipeline.identify(image, chosen.card)
         classifierCalls += identification?.classifierCalls ?: 0
-        chosen.identification = identification
+        val previous = chosen.identification
+        // After a change the new reading replaces the old one; a retry of a low-confidence identification keeps the better of the two readings
+        val keepPrevious = !recheck && previous != null && previous.accepted && identification != null && identification.top[0].score <= previous.top[0].score
+        if (recheck) {
+            chosen.recheck = false
+            chosen.revision++
+        }
+        if (!keepPrevious) {
+            chosen.identification = identification
+            chosen.fingerprint = if (identification?.accepted == true) identification.upright?.let { CardFingerprint.of(it) } else null
+        }
         chosen.attempts++
         chosen.lastClassifiedMillis = nowMillis
         chosen.classifiedCenterX = chosen.centerX
@@ -363,6 +444,9 @@ class ScanEngine(
 
     private companion object {
         const val NANOSECONDS_PER_MILLISECOND = 1_000_000L
+
+        /** A track not identified yet has no appearance to compare: its pairs come after the ones that look alike, at equal distance. */
+        const val UNKNOWN_APPEARANCE_PENALTY = 0.8f
     }
 
     private fun isStable(track: Track): Boolean {
@@ -371,23 +455,29 @@ class ScanEngine(
     }
 
     private fun needsClassification(track: Track, nowMillis: Long): Boolean {
-        if (track.lastClassifiedMillis == Track.NEVER) {
+        if (track.lastClassifiedMillis == Track.NEVER || track.recheck) {
             return true
         }
         if (track.movedSinceClassification() > settings.reclassifyMoveFraction * track.size) {
             return true
         }
-        return track.identification?.accepted != true && track.attempts < settings.maxAttempts &&
+        return !isConfident(track) && track.attempts < settings.maxAttempts &&
             nowMillis - track.lastClassifiedMillis >= settings.retryMillis
+    }
+
+    /** Identified, with a score high enough not to be read again. */
+    private fun isConfident(track: Track): Boolean {
+        val identification = track.identification
+        return identification != null && identification.accepted && identification.top[0].score >= settings.recheckBelowScore
     }
 
     /** Nothing left to do for this card: identified, or tried maxAttempts times without a match. */
     private fun isSettled(track: Track): Boolean {
-        return track.identification?.accepted == true ||
-            (track.lastClassifiedMillis != Track.NEVER && track.attempts >= settings.maxAttempts)
+        return !track.recheck && (isConfident(track) ||
+            (track.lastClassifiedMillis != Track.NEVER && track.attempts >= settings.maxAttempts))
     }
 
     private fun snapshots(nowMillis: Long): List<TrackSnapshot> {
-        return tracks.filter { it.lastSeenMillis == nowMillis }.map { TrackSnapshot(it.id, it.card, it.identification) }
+        return tracks.filter { it.lastSeenMillis == nowMillis }.map { TrackSnapshot(it.id, it.card, it.identification, it.revision) }
     }
 }

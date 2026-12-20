@@ -145,7 +145,7 @@ class ScannerController(private val context: Context) {
     /** The artwork evidence of each track in view whose card has several artworks (guarded by itself). */
     private val artworkTracks = HashMap<Int, ArtworkTrackState>()
 
-    private class ArtworkTrackState(val imageIds: List<String>) {
+    private class ArtworkTrackState(val imageIds: List<String>, val revision: Int) {
         val evidence = ArtworkEvidence(imageIds.size)
 
         @Volatile
@@ -438,7 +438,7 @@ class ScannerController(private val context: Context) {
         if (pack == null) {
             return
         }
-        val chosenTrack = mutableState.value.session.artworkChoice?.trackId
+        var chosenTrack = mutableState.value.session.artworkChoice?.trackId
         val guesser = ArtworkGuesser(pack.images)
         val wanting = HashSet<Int>()
         for (track in outcome.tracks) {
@@ -455,10 +455,17 @@ class ScannerController(private val context: Context) {
             }
             val state = synchronized(artworkTracks) {
                 val known = artworkTracks[track.id]
-                if (known != null && known.imageIds == imageIds) {
+                if (known != null && known.imageIds == imageIds && known.revision == track.revision) {
                     known
                 } else {
-                    ArtworkTrackState(imageIds).also { artworkTracks[track.id] = it }
+                    if (known != null) {
+                        // the card was read again after a change in front of the camera: its artwork evidence, guess and tap start over
+                        mutableState.update { it.copy(session = ResultSession.resetArtwork(it.session, track.id)) }
+                        if (chosenTrack == track.id) {
+                            chosenTrack = null
+                        }
+                    }
+                    ArtworkTrackState(imageIds, track.revision).also { artworkTracks[track.id] = it }
                 }
             }
             if (chosenTrack == track.id) {

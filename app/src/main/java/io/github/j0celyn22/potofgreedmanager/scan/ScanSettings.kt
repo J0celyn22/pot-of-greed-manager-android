@@ -10,6 +10,22 @@ class ScanSettings(
     val minSeenFrames: Int = 2,
     /** A detection matches the nearest free track closer than this fraction of the track's size. */
     val matchDistanceFraction: Float = 0.6f,
+    /**
+     * Tracks of identified cards also compare what the card looks like (CardFingerprint). A detection near the track (matchDistanceFraction) is the same card when
+     * the similarity is at least fingerprintKeepSimilarity; a detection up to jumpDistanceFraction away (the card moved to the next slot of a binder) when it is at least
+     * fingerprintJumpSimilarity. Otherwise it is another card: a new track, identified again.
+     */
+    val fingerprintKeepSimilarity: Float = 0.55f,
+    val fingerprintJumpSimilarity: Float = 0.70f,
+    val jumpDistanceFraction: Float = 1.4f,
+    /**
+     * Something changed in front of the camera, so every identified card is read again (and the app starts its artwork evidence over): a card was replaced where
+     * another stood, a card moved to another slot (a jump), or a card at its place looks less like itself than this (changedSimilarity) while another identified
+     * card has the same label (cards that are different artworks of the same card look alike, and the tracks could be swapped without notice).
+     */
+    val changedSimilarity: Float = 0.80f,
+    /** An accepted identification below this score is tried again (new crops, up to maxAttempts) and the best one is kept: a card hidden in part, or blurred, is often misread first. */
+    val recheckBelowScore: Float = 0.5f,
     /** "Stable" = the centre moved less than this fraction of the size since the previous detector run. */
     val stableMoveFraction: Float = 0.08f,
     /** A card is classified again after moving more than this fraction of its size. */

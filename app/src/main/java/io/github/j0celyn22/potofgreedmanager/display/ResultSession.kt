@@ -143,6 +143,14 @@ object ResultSession {
         return if (artworkNumber(updated) != artworkNumber(previous)) updated.copy(selectedEntryIndex = null) else updated
     }
 
+    /** Something changed in front of the camera and this card was read again: its guess and the user's tap for it no longer count. */
+    fun resetArtwork(previous: SessionState, trackId: Int): SessionState {
+        val kept = LinkedHashMap(previous.guesses)
+        kept.remove(trackId)
+        val choice = if (previous.artworkChoice?.trackId == trackId) null else previous.artworkChoice
+        return previous.copy(guesses = kept, artworkChoice = choice, selectedEntryIndex = if (previous.shownTrackId == trackId) null else previous.selectedEntryIndex)
+    }
+
     /** The artwork the sheet treats as the one on the table: the user's tap, else the matcher's guess when it is confident, else null. */
     fun artworkNumber(state: SessionState): Int? {
         val track = state.shownTrackId ?: return null
