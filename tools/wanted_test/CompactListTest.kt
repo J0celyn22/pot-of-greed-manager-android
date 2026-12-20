@@ -142,14 +142,13 @@ fun main(arguments: Array<String>) {
     val path = arguments.firstOrNull()
     if (path != null && File(path).exists()) {
         val real = CompactListParser.parse(File(path).readText(Charsets.UTF_8))
-        check("real file: 2028 lines", real.lines.size == 2028)
-        check("real file: 8411 copies", real.lines.sumOf { it.count } == 8411)
-        check("real file: 12 artwork lines", real.lines.count { it.artwork != null } == 12)
+        println("real file: ${real.lines.size} lines, ${real.lines.sumOf { it.count }} copies, ${real.lines.count { it.artwork != null }} artwork lines (these figures change with the list; only the invariants below are checked)")
+        check("real file: every line is read", real.lines.isNotEmpty() && real.lines.all { it.count >= 1 })
         check("real file: no problem", real.problems.isEmpty())
         check("real file: upgrade empty", real.lines.none { it.section == CompactSection.UPGRADE })
         val list = CompactListConverter.toWantedList(real, "", null)
         check("real file: one unresolved line, 20 copies (the text null)", list.unresolved.size == 1 && list.unresolvedCopies() == 20 && list.unresolved[0].line.code == "null")
-        check("real file: 2027 entries", list.entries.size == 2027)
+        check("real file: every other line is an entry", list.entries.size + list.unresolved.size == real.lines.size)
     } else {
         println("(no real file given: pass the path of OuicheListCompact.txt as argument)")
     }

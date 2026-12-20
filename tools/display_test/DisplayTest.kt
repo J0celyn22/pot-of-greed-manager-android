@@ -263,6 +263,8 @@ fun main(arguments: Array<String>) {
     // --- wanted cards without classifier label ---
     val labelsForTest = listOf("Dark-Magician-46986414", "Blue-Eyes-White-Dragon-89631139", "Two-Words-Name-0034541863")
     check("cards without label are found", UnrecognisableCards.find(list, labelsForTest) == listOf("11901678", "22910685"))
+    check("a label with an alternate artwork code is not unrecognisable with the catalog, but is without it",
+        "46986414" !in UnrecognisableCards.find(list, listOf("Dark Magician-46986415"), database) && "46986414" in UnrecognisableCards.find(list, listOf("Dark Magician-46986415")))
     check("labels not loaded: nothing reported", UnrecognisableCards.find(list, emptyList()).isEmpty() && UnrecognisableCards.find(null, labelsForTest).isEmpty())
 
     // --- hit test ---

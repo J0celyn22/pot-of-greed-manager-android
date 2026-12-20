@@ -24,6 +24,7 @@ import io.github.j0celyn22.potofgreedmanager.pipeline.RgbImage
 import io.github.j0celyn22.potofgreedmanager.scan.BenchmarkRunner
 import io.github.j0celyn22.potofgreedmanager.scan.BenchmarkStep
 import io.github.j0celyn22.potofgreedmanager.scan.FrameOutcome
+import io.github.j0celyn22.potofgreedmanager.scan.LogRotation
 import io.github.j0celyn22.potofgreedmanager.scan.Measurements
 import io.github.j0celyn22.potofgreedmanager.scan.ScanEngine
 import io.github.j0celyn22.potofgreedmanager.scan.ScanMode
@@ -192,7 +193,7 @@ class ScannerController(private val context: Context) {
     @Volatile
     private var foreground = true
 
-    private val sceneLog = SceneLog(File(context.getExternalFilesDir(null), "scene_log.csv"))
+    private val sceneLog = SceneLog(File(context.getExternalFilesDir(null), "scene_log.csv").also { LogRotation.rotate(it, SCENE_LOGS_KEPT) })
 
     @Volatile
     private var framesDelivered = 0
@@ -392,7 +393,7 @@ class ScannerController(private val context: Context) {
 
     private fun importNotice(list: WantedList): String {
         val notice = StringBuilder("OuicheList imported: ${list.entries.size} entries")
-        val unrecognisable = UnrecognisableCards.find(list, labels).size
+        val unrecognisable = UnrecognisableCards.find(list, labels, mutableState.value.cardPack?.database).size
         if (unrecognisable > 0) {
             notice.append("; $unrecognisable wanted cards cannot be recognised by the scanner (see Settings)")
         }
@@ -804,6 +805,7 @@ class ScannerController(private val context: Context) {
     private companion object {
         const val TAG = "SCANNER"
         const val KEY_ACTIVE = "active"
+        const val SCENE_LOGS_KEPT = 5
         const val KEY_SAVE_CROPS = "save_crops"
         const val KEY_MODE = "mode"
         const val KEY_LANGUAGE_PRIMARY = "language_primary"

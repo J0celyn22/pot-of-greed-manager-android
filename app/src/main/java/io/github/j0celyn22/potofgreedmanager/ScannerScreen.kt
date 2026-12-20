@@ -109,7 +109,7 @@ fun ScannerScreen(controller: ScannerController, lifecycleOwner: LifecycleOwner)
     }
     val compatibilityWarning = controller.compatibilityWarning(uiState)
     val unrecognisableCards = remember(uiState.wantedList, uiState.modelsReady) {
-        UnrecognisableCards.find(uiState.wantedList, controller.labels)
+        UnrecognisableCards.find(uiState.wantedList, controller.labels, uiState.cardPack?.database)
     }
     val topNotices = listOfNotNull(
         if (uiState.modelsReady) null else uiState.status,

@@ -460,6 +460,21 @@ fun main() {
         repeat(30) { outcome = rig.step() }
         check(outcome!!.tracks.all { it.revision >= 1 } && rig.engine.classifierCalls - callsBefore >= 2, "T30 alike cards with one label: the swap is noticed and both are read again (${rig.engine.classifierCalls - callsBefore} calls)")
     }
+    // T31: scene logs are kept: the last 5 older ones, the newest first
+    run {
+        val folder = java.nio.file.Files.createTempDirectory("logs").toFile()
+        val log = java.io.File(folder, "scene_log.csv")
+        for (launch in 1..8) {
+            LogRotation.rotate(log, 5)
+            log.writeText("launch $launch")
+        }
+        val names = folder.list()!!.sorted()
+        check(names == listOf("scene_log.csv", "scene_log_1.csv", "scene_log_2.csv", "scene_log_3.csv", "scene_log_4.csv", "scene_log_5.csv"), "T31 the current log and five older ones (${names})")
+        check(java.io.File(folder, "scene_log_1.csv").readText() == "launch 7" && java.io.File(folder, "scene_log_5.csv").readText() == "launch 3", "T31 newest older log first, the oldest dropped")
+        LogRotation.rotate(java.io.File(folder, "missing.csv"), 5)
+        check(folder.list()!!.size == 6, "T31 rotating a log that does not exist changes nothing")
+        folder.deleteRecursively()
+    }
     // T13: what must NOT wake the detector (lighting, tremor) and what must (local change)
     run {
         val rig = Rig(adaptive = true)
