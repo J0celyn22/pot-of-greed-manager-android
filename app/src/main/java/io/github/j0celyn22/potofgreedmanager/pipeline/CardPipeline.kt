@@ -24,7 +24,12 @@ class Identification(
     val classifierCalls: Int,
     /** The upright 224x224 crop that gave `top` (what the artwork matcher compares); null when not kept. */
     val upright: RgbImage? = null,
-)
+) {
+    /** The same identification with a newer crop of the same card (no classifier call): what the artwork matcher uses for more evidence. */
+    fun withUpright(crop: RgbImage): Identification {
+        return Identification(orientation, top, accepted, 0, crop)
+    }
+}
 
 /**
  * SRC: 6_onnx_pipeline.py detect_cards / identify_card (orient = "geometry") / classify.
@@ -71,6 +76,12 @@ class CardPipeline(private val detector: DetectorModel, private val classifier: 
             classifierCalls = calls,
             upright = bestUpright,
         )
+    }
+
+    /** A new upright crop of an identified card (same orientation, no classifier call). Null if the box is degenerate. */
+    fun recrop(image: RgbImage, card: DetectedCard, orientation: CropOrientation): RgbImage? {
+        val crop = PerspectiveCrop.warp(image, card.corners) ?: return null
+        return PerspectiveCrop.rotate(crop, orientation)
     }
 
     /** SRC: classify(): ViTImageProcessor (RGB, /255, mean 0.5, std 0.5), softmax, top_k. */

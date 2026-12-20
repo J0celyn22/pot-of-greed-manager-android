@@ -293,6 +293,37 @@ fun main() {
             "T12 a skipped frame still reports the identified card (calm=${skipped?.calm})")
         check(rig.engine.classifierCalls == 1 && (last.tracks.firstOrNull()?.id ?: last.let { firstId }) == firstId, "T12 same track, classified once in 30 s (calls=${rig.engine.classifierCalls})")
     }
+    // T18 (`[S4-108]`): an identified card in a calm scene is cropped again on request: new crops, no detector run, no classifier call
+    run {
+        val rig = Rig(adaptive = true)
+        rig.boxes = listOf(centerBox)
+        while (rig.clock < 12_000) {
+            rig.step()
+        }
+        val trackId = rig.step().tracks[0].id
+        val runsBefore = rig.engine.detectorRuns
+        val callsBefore = rig.engine.classifierCalls
+        check(rig.engine.recrops == 0, "T18 nothing is cropped again unless asked")
+        rig.engine.recropTrackIds = setOf(trackId)
+        val crops = ArrayList<io.github.j0celyn22.potofgreedmanager.pipeline.RgbImage>()
+        repeat(10) {
+            val identification = rig.step().tracks.firstOrNull()?.identification
+            val upright = identification?.upright
+            if (upright != null && crops.none { it === upright }) {
+                crops.add(upright)
+            }
+        }
+        check(crops.size >= 4, "T18 new crops arrive about every 600 ms (got ${crops.size} different crops in 4 s)")
+        check(rig.engine.recrops >= 3, "T18 recrops counted (${rig.engine.recrops})")
+        check(rig.engine.classifierCalls == callsBefore, "T18 no classifier call for a recrop")
+        check(rig.engine.detectorRuns - runsBefore <= 3, "T18 the detector stays at its calm rate (${rig.engine.detectorRuns - runsBefore} runs in 4 s)")
+        rig.engine.recropTrackIds = emptySet()
+        val recropsAfterAsking = rig.engine.recrops
+        repeat(10) { rig.step() }
+        check(rig.engine.recrops == recropsAfterAsking, "T18 no more crops once the app stops asking")
+        val dropped = rig.step().tracks.firstOrNull()
+        check(dropped?.identification?.accepted == true, "T18 the track keeps its identification")
+    }
     // T13: what must NOT wake the detector (lighting, tremor) and what must (local change)
     run {
         val rig = Rig(adaptive = true)

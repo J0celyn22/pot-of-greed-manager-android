@@ -17,6 +17,8 @@ import io.github.j0celyn22.potofgreedmanager.display.ResultSession
 import io.github.j0celyn22.potofgreedmanager.display.SessionState
 import io.github.j0celyn22.potofgreedmanager.display.UnrecognisableCards
 import io.github.j0celyn22.potofgreedmanager.carddata.source.GateVerdict
+import io.github.j0celyn22.potofgreedmanager.pipeline.ArtworkEvidence
+import io.github.j0celyn22.potofgreedmanager.pipeline.ArtworkMatcher
 import io.github.j0celyn22.potofgreedmanager.pipeline.CardPipeline
 import io.github.j0celyn22.potofgreedmanager.pipeline.RgbImage
 import io.github.j0celyn22.potofgreedmanager.scan.BenchmarkRunner
@@ -73,6 +75,7 @@ data class ScannerUiState(
     /** A question for the person before card data is downloaded (first download, mobile data). */
     val cardDataPrompt: CardDataPrompt? = null,
     val allowMeteredData: Boolean = false,
+    val saveCrops: Boolean = false,
     /** What the result sheet is about (last identified card, tapped card, chosen line). */
     val session: SessionState = SessionState(),
     val displaySettings: DisplaySettings = DisplaySettings(),
@@ -137,9 +140,26 @@ class ScannerController(private val context: Context) {
 
     /** The artwork matcher runs here, once per identified track of a card with several artworks (`[S4-108]`), never on the analysis thread. */
     private val artworkExecutor = Executors.newSingleThreadExecutor()
+    private val cropSaver = CropSaver(File(context.getExternalFilesDir(null), "crops"))
 
-    /** Track ids whose artwork was already handled (analysis thread only). */
-    private val artworkHandledTracks = HashSet<Int>()
+    /** The artwork evidence of each track in view whose card has several artworks (guarded by itself). */
+    private val artworkTracks = HashMap<Int, ArtworkTrackState>()
+
+    private class ArtworkTrackState(val imageIds: List<String>) {
+        val evidence = ArtworkEvidence(imageIds.size)
+
+        @Volatile
+        var references: List<RgbImage>? = null
+
+        @Volatile
+        var lastUpright: RgbImage? = null
+
+        @Volatile
+        var running = false
+
+        @Volatile
+        var done = false
+    }
     private val engineLock = Any()
     private var engine: ScanEngine? = null
     private var models: OnnxModels? = null
@@ -228,7 +248,7 @@ class ScannerController(private val context: Context) {
      * file need it), starts fetching the images of the list, then asks for an update (the gate decides: Wi-Fi rule, first-download question).
      */
     fun loadCardData() {
-        mutableState.update { it.copy(allowMeteredData = cardData.allowMeteredData) }
+        mutableState.update { it.copy(allowMeteredData = cardData.allowMeteredData, saveCrops = preferences.getBoolean(KEY_SAVE_CROPS, false)) }
         Thread {
             try {
                 val freed = cardData.removeLegacyPack()
@@ -364,6 +384,12 @@ class ScannerController(private val context: Context) {
         mutableState.update { it.copy(allowMeteredData = allowed) }
     }
 
+    /** Diagnostics: save the crops of identified multi-artwork cards, with their scores, in the app's external files folder (`crops`). Off by default. */
+    fun setSaveCrops(enabled: Boolean) {
+        preferences.edit().putBoolean(KEY_SAVE_CROPS, enabled).apply()
+        mutableState.update { it.copy(saveCrops = enabled) }
+    }
+
     private fun importNotice(list: WantedList): String {
         val notice = StringBuilder("OuicheList imported: ${list.entries.size} entries")
         val unrecognisable = UnrecognisableCards.find(list, labels).size
@@ -403,42 +429,88 @@ class ScannerController(private val context: Context) {
     }
 
     /**
-     * For every newly accepted track whose card has several artworks, all on the phone: runs the artwork matcher once, off the analysis thread, and gives the
-     * result to the session. A card whose images are not all held yet is looked at again on a later frame (nothing is downloaded for it).
+     * The artwork matcher, once the track is identified and its artwork images are all on the phone: every new crop of the card adds evidence (ArtworkEvidence) off the
+     * analysis thread, and the guess is updated each time, so a wrong first guess corrects itself. While the evidence is not sure, the engine is asked for newer
+     * crops of that track (recropTrackIds); a tap on an artwork, or enough agreeing crops, ends it. Nothing is downloaded.
      */
     private fun requestArtworkGuesses(outcome: FrameOutcome, currentLabels: List<String>) {
-        val pack = mutableState.value.cardPack ?: return
-        if (artworkHandledTracks.size > MAX_HANDLED_TRACKS) {
-            artworkHandledTracks.clear()
+        val pack = mutableState.value.cardPack
+        if (pack == null) {
+            return
         }
+        val chosenTrack = mutableState.value.session.artworkChoice?.trackId
+        val guesser = ArtworkGuesser(pack.images)
+        val wanting = HashSet<Int>()
         for (track in outcome.tracks) {
             val identification = track.identification ?: continue
             val upright = identification.upright
-            if (!identification.accepted || upright == null || artworkHandledTracks.contains(track.id)) {
+            if (!identification.accepted || upright == null) {
                 continue
             }
             val label = currentLabels.getOrNull(identification.top[0].labelIndex) ?: continue
             val passcode = IdentifiedCards.mainPasscode(CardLabel.parse(label).passcode, pack.database)
             val imageIds = pack.database.artworkImageIds(passcode)
             if (imageIds.size < 2) {
-                artworkHandledTracks.add(track.id)
                 continue
             }
-            val guesser = ArtworkGuesser(pack.images)
-            if (!guesser.canGuess(imageIds)) {
+            val state = synchronized(artworkTracks) {
+                val known = artworkTracks[track.id]
+                if (known != null && known.imageIds == imageIds) {
+                    known
+                } else {
+                    ArtworkTrackState(imageIds).also { artworkTracks[track.id] = it }
+                }
+            }
+            if (chosenTrack == track.id) {
+                state.done = true
+            }
+            if (state.done || !guesser.canGuess(imageIds)) {
                 continue
             }
-            artworkHandledTracks.add(track.id)
+            wanting.add(track.id)
+            if (state.running || state.lastUpright === upright) {
+                continue
+            }
+            state.running = true
+            state.lastUpright = upright
             val trackId = track.id
             artworkExecutor.execute {
                 try {
-                    val guess = guesser.guess(upright, imageIds)
-                    if (guess != null) {
-                        mutableState.update { it.copy(session = ResultSession.withGuess(it.session, trackId, guess)) }
+                    val references = state.references ?: guesser.references(imageIds)
+                    state.references = references
+                    val scores = if (references == null) null else ArtworkMatcher.scores(upright, references)
+                    if (scores == null) {
+                        state.done = true
+                    } else {
+                        state.evidence.add(scores)
+                        if (mutableState.value.saveCrops) {
+                            try {
+                                cropSaver.save(trackId, passcode, state.evidence.attempts, upright, imageIds, scores)
+                            } catch (error: Exception) {
+                                Log.e(TAG, "crop not saved", error)
+                            }
+                        }
+                        if (state.evidence.isSure()) {
+                            state.done = true
+                        }
+                        val guess = state.evidence.guess()
+                        if (guess != null) {
+                            mutableState.update { it.copy(session = ResultSession.withGuess(it.session, trackId, guess)) }
+                        }
                     }
                 } catch (error: Throwable) {
+                    state.done = true
                     Log.e(TAG, "artwork guess failed", error)
+                } finally {
+                    state.running = false
                 }
+            }
+        }
+        synchronized(engineLock) { engine?.recropTrackIds = wanting }
+        synchronized(artworkTracks) {
+            if (artworkTracks.size > MAX_ARTWORK_TRACKS) {
+                val inView = outcome.tracks.map { it.id }.toSet()
+                artworkTracks.keys.retainAll(inView)
             }
         }
     }
@@ -725,11 +797,12 @@ class ScannerController(private val context: Context) {
     private companion object {
         const val TAG = "SCANNER"
         const val KEY_ACTIVE = "active"
+        const val KEY_SAVE_CROPS = "save_crops"
         const val KEY_MODE = "mode"
         const val KEY_LANGUAGE_PRIMARY = "language_primary"
         const val KEY_LANGUAGE_SECONDARY = "language_secondary"
         const val STEP_MINUTES = 3
-        const val MAX_HANDLED_TRACKS = 200
+        const val MAX_ARTWORK_TRACKS = 50
         const val SETTLE_SECONDS = 10
 
         /** Put ONE card in front of the camera (phone on a stand) before starting; the LIVE steps need it. */

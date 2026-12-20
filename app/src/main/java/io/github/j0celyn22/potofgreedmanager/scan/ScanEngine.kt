@@ -106,6 +106,14 @@ class ScanEngine(
 
     /** Slow the detector down when calm (LIVE). Switch off to measure the full-rate cost. */
     var adaptiveRate = true
+    /** Track ids that want newer crops of their (identified) card, set by the app while their artwork is still being refined. */
+    @Volatile
+    var recropTrackIds: Set<Int> = emptySet()
+
+    /** Frames where identified cards were cropped again for the artwork matcher. */
+    var recrops = 0
+    private var lastRecropMillis = Long.MIN_VALUE
+
     var detectorRuns = 0
         private set
     var classifierCalls = 0
@@ -139,6 +147,7 @@ class ScanEngine(
         lastActivityMillis = Long.MIN_VALUE
         lastChangeMillis = Long.MIN_VALUE
         lastDetectionMillis = Long.MIN_VALUE
+        lastRecropMillis = Long.MIN_VALUE
         wasDark = false
         scanPhase = ScanPhase.SCAN_IDLE
         heldTracks = emptyList()
@@ -202,6 +211,9 @@ class ScanEngine(
             nowMillis - lastChangeMillis >= calmDelay && tracks.all { isSettled(it) }
         // lastDetectionMillis == Long.MIN_VALUE means "never": subtracting it would overflow, so test it first.
         if (calm && lastDetectionMillis != Long.MIN_VALUE && nowMillis - lastDetectionMillis < settings.calmDetectionIntervalMillis) {
+            if (!changed && recropIsDue(nowMillis) && recropWantedTracks(toImage(), nowMillis)) {
+                latestTracks = latestTracks.map { snapshot -> tracks.firstOrNull { it.id == snapshot.id }?.let { TrackSnapshot(it.id, it.card, it.identification) } ?: snapshot }
+            }
             return FrameOutcome(phase, false, latestTracks, isAwake(nowMillis), true, reading.changedBlocks, reading.maxBlockChange, changed, reading.meanLuma, reading.profile)
         }
 
@@ -215,6 +227,9 @@ class ScanEngine(
         lastDetectionMillis = nowMillis
         updateTracks(detections, nowMillis)
         classifyDueTracks(image, nowMillis)
+        if (recropIsDue(nowMillis)) {
+            recropWantedTracks(image, nowMillis)
+        }
 
         if (mode == ScanMode.SCAN && tracks.any { it.lastSeenMillis == nowMillis && it.identification?.accepted == true }) {
             scanPhase = ScanPhase.SCAN_DONE
@@ -290,6 +305,32 @@ class ScanEngine(
             }
         }
         tracks.removeAll { it.missedDetections >= settings.maxMissedDetections }
+    }
+
+    private fun recropIsDue(nowMillis: Long): Boolean {
+        return recropTrackIds.isNotEmpty() && (lastRecropMillis == Long.MIN_VALUE || nowMillis - lastRecropMillis >= settings.recropIntervalMillis)
+    }
+
+    /** Crops the identified, still cards that want it once more, on the positions of the last detection. True when at least one new crop was made. */
+    private fun recropWantedTracks(image: RgbImage, nowMillis: Long): Boolean {
+        lastRecropMillis = nowMillis
+        val wanted = recropTrackIds
+        var done = false
+        for (track in tracks) {
+            val identification = track.identification
+            if (identification == null || !identification.accepted || !wanted.contains(track.id) || track.lastClassifiedMillis == nowMillis ||
+                track.missedDetections > 0 || track.movedSincePreviousFrame > settings.stableMoveFraction * track.size
+            ) {
+                continue
+            }
+            val crop = pipeline.recrop(image, track.card, identification.orientation) ?: continue
+            track.identification = identification.withUpright(crop)
+            done = true
+        }
+        if (done) {
+            recrops++
+        }
+        return done
     }
 
     private fun classifyDueTracks(image: RgbImage, nowMillis: Long) {

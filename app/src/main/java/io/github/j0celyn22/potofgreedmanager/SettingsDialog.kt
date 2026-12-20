@@ -33,6 +33,7 @@ fun SettingsDialog(
     onUpdateCardData: () -> Unit,
     onCancelCardDataUpdate: () -> Unit,
     onSetAllowMeteredData: (Boolean) -> Unit,
+    onSetSaveCrops: (Boolean) -> Unit,
     onSetLanguages: (String, String?) -> Unit,
     onToggleBenchmark: () -> Unit,
 ) {
@@ -66,6 +67,10 @@ fun SettingsDialog(
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                     Switch(checked = uiState.allowMeteredData, onCheckedChange = onSetAllowMeteredData)
                     Text("Also use mobile data for card data", modifier = Modifier.padding(start = 8.dp))
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                    Switch(checked = uiState.saveCrops, onCheckedChange = onSetSaveCrops)
+                    Text("Save card crops (diagnostics for the artwork matching)", modifier = Modifier.padding(start = 8.dp))
                 }
                 Text(uiState.wantedMessage, modifier = Modifier.padding(top = 4.dp))
                 if (compatibilityWarning != null) {

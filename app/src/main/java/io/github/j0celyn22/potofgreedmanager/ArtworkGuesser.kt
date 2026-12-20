@@ -4,13 +4,11 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import io.github.j0celyn22.potofgreedmanager.carddata.CardImageSource
 import io.github.j0celyn22.potofgreedmanager.carddata.ImageSize
-import io.github.j0celyn22.potofgreedmanager.pipeline.ArtworkGuess
-import io.github.j0celyn22.potofgreedmanager.pipeline.ArtworkMatcher
 import io.github.j0celyn22.potofgreedmanager.pipeline.RgbImage
 
 /**
  * The Android side of the artwork matcher (docs/spec/mobile-display.md, section 6, `[S4-108]`): reads the images of a card's artworks that are already on the
- * phone, decodes them and runs ArtworkMatcher. It never downloads anything. Blocking: call it off the main thread.
+ * phone and decodes them for ArtworkMatcher. It never downloads anything. Blocking: call it off the main thread.
  */
 class ArtworkGuesser(private val images: CardImageSource) {
 
@@ -19,14 +17,14 @@ class ArtworkGuesser(private val images: CardImageSource) {
         return imageIds.size >= 2 && imageIds.all { images.holds(it, ImageSize.SMALL) || images.holds(it, ImageSize.FULL) }
     }
 
-    /** The guess for the upright crop, or null when an image is missing or cannot be decoded. */
-    fun guess(upright: RgbImage, imageIds: List<String>): ArtworkGuess? {
+    /** The decoded images of the artworks, in order, or null when one is missing or cannot be decoded. Decode once per card and keep the result. */
+    fun references(imageIds: List<String>): List<RgbImage>? {
         val references = ArrayList<RgbImage>()
         for (imageId in imageIds) {
             val bytes = images.loadHeld(imageId, ImageSize.SMALL) ?: images.loadHeld(imageId, ImageSize.FULL) ?: return null
             references.add(decode(bytes) ?: return null)
         }
-        return ArtworkMatcher.match(upright, references)
+        return references
     }
 
     private fun decode(bytes: ByteArray): RgbImage? {

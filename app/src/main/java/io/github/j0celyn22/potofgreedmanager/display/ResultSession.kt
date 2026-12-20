@@ -130,7 +130,7 @@ object ResultSession {
         return previous.copy(artworkChoice = ArtworkChoice(track, number), selectedEntryIndex = null)
     }
 
-    /** The matcher's result for a track. When it is for the card shown and the user has not chosen an artwork, the line is chosen again for it. */
+    /** The matcher's result for a track (a later guess for the same track replaces the earlier one). */
     fun withGuess(previous: SessionState, trackId: Int, guess: ArtworkGuess): SessionState {
         val kept = LinkedHashMap(previous.guesses)
         kept.remove(trackId)
@@ -138,8 +138,9 @@ object ResultSession {
         while (kept.size > MAX_GUESSES) {
             kept.remove(kept.keys.first())
         }
-        val reselect = trackId == previous.shownTrackId && previous.artworkChoice?.trackId != trackId && guess.confident
-        return previous.copy(guesses = kept, selectedEntryIndex = if (reselect) null else previous.selectedEntryIndex)
+        val updated = previous.copy(guesses = kept)
+        // The line is chosen again only when the artwork on the table changes (a line picked by hand survives guesses that confirm the same artwork).
+        return if (artworkNumber(updated) != artworkNumber(previous)) updated.copy(selectedEntryIndex = null) else updated
     }
 
     /** The artwork the sheet treats as the one on the table: the user's tap, else the matcher's guess when it is confident, else null. */

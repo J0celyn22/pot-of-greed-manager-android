@@ -1,3 +1,4 @@
+import io.github.j0celyn22.potofgreedmanager.pipeline.ArtworkEvidence
 import io.github.j0celyn22.potofgreedmanager.pipeline.ArtworkMatcher
 import io.github.j0celyn22.potofgreedmanager.pipeline.RgbImage
 import java.io.File
@@ -78,6 +79,26 @@ private fun syntheticChecks() {
     check("scan size and reference size may differ", stranger.index in 0..2)
 }
 
+private fun evidenceChecks() {
+    val evidence = ArtworkEvidence(3)
+    check("no evidence, no guess, not sure", evidence.guess() == null && !evidence.isSure())
+    evidence.add(floatArrayOf(0.2f, 0.7f, 0.1f))
+    check("one crop is a guess but not sure yet", evidence.guess()!!.index == 1 && evidence.guess()!!.confident && !evidence.isSure())
+    evidence.add(floatArrayOf(0.1f, 0.8f, 0.2f))
+    check("two crops pointing to the same artwork are sure", evidence.isSure() && evidence.attempts == 2)
+    val misled = ArtworkEvidence(3)
+    misled.add(floatArrayOf(0.7f, 0.3f, 0.1f))
+    misled.add(floatArrayOf(0.1f, 0.9f, 0.1f))
+    check("a crop that contradicts the first is not sure", !misled.isSure())
+    misled.add(floatArrayOf(0.1f, 0.9f, 0.2f))
+    check("the average corrects a misled first crop", misled.guess()!!.index == 1 && misled.isSure())
+    val doubtful = ArtworkEvidence(2)
+    repeat(ArtworkEvidence.MAX_ATTEMPTS) { doubtful.add(floatArrayOf(0.30f, 0.31f)) }
+    check("it stops after MAX_ATTEMPTS even without a clear answer", doubtful.isSure() && !doubtful.guess()!!.confident)
+    evidence.add(floatArrayOf(0.1f, 0.2f))
+    check("a wrong number of scores is ignored", evidence.attempts == 2)
+}
+
 private fun realChecks(folder: File) {
     var total = 0
     var correct = 0
@@ -121,6 +142,7 @@ private fun realChecks(folder: File) {
 
 fun main(args: Array<String>) {
     syntheticChecks()
+    evidenceChecks()
     if (args.isNotEmpty()) {
         realChecks(File(args[0]))
     } else {

@@ -39,6 +39,12 @@ object ArtworkMatcher {
 
     /** null when there is nothing to choose between (fewer than two references). */
     fun match(scan: RgbImage, references: List<RgbImage>): ArtworkGuess? {
+        val scores = scores(scan, references) ?: return null
+        return guessFrom(scores)
+    }
+
+    /** The similarity of the scan to each reference (best of the 9 shifts), or null with fewer than two references. */
+    fun scores(scan: RgbImage, references: List<RgbImage>): FloatArray? {
         if (references.size < 2) {
             return null
         }
@@ -57,6 +63,11 @@ object ArtworkMatcher {
             }
             scores[index] = best
         }
+        return scores
+    }
+
+    /** The best artwork of these scores with its margin over the second, and whether it is confident enough to be preselected. */
+    fun guessFrom(scores: FloatArray): ArtworkGuess {
         var bestIndex = 0
         for (index in scores.indices) {
             if (scores[index] > scores[bestIndex]) {

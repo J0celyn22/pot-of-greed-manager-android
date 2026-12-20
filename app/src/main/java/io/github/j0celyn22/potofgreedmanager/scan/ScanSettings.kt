@@ -44,6 +44,11 @@ class ScanSettings(
     val reuseAfterStillMillis: Long = 500,
     /** ...but the detector runs again at least this often (a moved or new card is noticed within this time at worst). */
     val reuseMaximumMillis: Long = 2000,
+    /**
+     * An identified card whose artwork is still being refined (ScanEngine.recropTrackIds) is cropped again at most this often while the scene is still:
+     * no detector run, no classifier call, only a frame conversion and a warp.
+     */
+    val recropIntervalMillis: Long = 600,
     /** Without scene change and without a new card for this long, the app stops keeping the screen on. */
     val idleScreenTimeoutMillis: Long = 30_000,
     /**

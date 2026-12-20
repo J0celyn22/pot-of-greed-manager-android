@@ -163,6 +163,7 @@ fun ScannerScreen(controller: ScannerController, lifecycleOwner: LifecycleOwner)
             onUpdateCardData = { controller.requestCardDataUpdate(userRequested = true, meteredOnce = false) },
             onCancelCardDataUpdate = { controller.cancelCardDataUpdate() },
             onSetAllowMeteredData = { allowed -> controller.setAllowMeteredData(allowed) },
+            onSetSaveCrops = { enabled -> controller.setSaveCrops(enabled) },
             onSetLanguages = { primary, secondary -> controller.setLanguages(primary, secondary) },
             onToggleBenchmark = { if (uiState.benchmarkRunning) controller.stopBenchmark() else controller.startBenchmark() },
         )

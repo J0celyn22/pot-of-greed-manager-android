@@ -145,9 +145,16 @@ Requirements of the display on that database:
 - **Which artwork is on the table** (`[S4-108]`, built, thresholds provisional). The classifier cannot tell artworks apart (`label_check.py`, 05/12/2026:
   13,968 labels, 13,961 distinct pass codes; one label per card). Only 125 of 14,735 cards have several artworks (172 extra images). A label code is resolved to the
   main pass code first (`[S4-107]`).
-  - **When it runs**: once per track, when its identification is accepted, for every card that has two or more artworks and whose artwork images are all on
-    the phone (small size, else full size). Never downloads, never on every frame; a card whose images are not all held yet is looked at again on a later frame.
+  - **When it runs**: from the moment a track's identification is accepted, for every card that has two or more artworks and whose artwork images are all on
+    the phone (small size, else full size). Never downloads; a card whose images are not all held yet is looked at again on a later frame.
     A new track (the same card put down again) is identified again: no memory of an earlier guess or tap.
+  - **Refinement** (`ArtworkEvidence`, `ScanEngine.recropTrackIds`): one crop is often misled (glare, blur), so each new crop of the card adds its scores to the
+    evidence and the guess is made from the average; a wrong first guess corrects itself and the sheet follows (the line is chosen again only when the artwork on the
+    table changes). While the evidence is not sure, the engine crops the identified card again every 600 ms (`recropIntervalMillis`) while the scene is still: no detector
+    run, no classifier call. Sure = the average is confident and the last 2 crops each point to the same artwork, or 6 crops were used (`MAX_ATTEMPTS`); a tap on an artwork
+    also ends it. So at most 6 cheap crops per card, then nothing more is spent on it.
+  - **Diagnostics**: Settings, "Save card crops" (off by default): saves the crop of each attempt with the scores of every artwork in `Android/data/.../files/crops`
+    (`<passcode>_t<track>_a<attempt>.png`, `crops.csv`; the newest 40 pictures are kept), to tune the thresholds on real cards.
   - **How** (`ArtworkMatcher`, pure Kotlin on pixel arrays): the upright 224x224 crop the pipeline already gives to the classifier and each artwork's image are cut to the same
     window (x 14% to 86%, y 22% to 56% of the card: the part that is artwork for every frame type, so the phone does not need the frame type), reduced to a 24x24 grey grid
     and a 6x6 colour grid, normalised, and compared by correlation (70% grey, 30% colour). The scan is compared at 9 small shifts of the window (+-3% across, +-4% down)
