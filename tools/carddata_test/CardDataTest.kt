@@ -14,7 +14,9 @@ import io.github.j0celyn22.potofgreedmanager.carddata.source.JoinKind
 import io.github.j0celyn22.potofgreedmanager.carddata.source.JsonFormatException
 import io.github.j0celyn22.potofgreedmanager.carddata.source.JsonPullReader
 import io.github.j0celyn22.potofgreedmanager.carddata.source.JsonToken
-import io.github.j0celyn22.potofgreedmanager.carddata.source.ManifestTarget
+import io.github.j0celyn22.potofgreedmanager.carddata.source.CardInfoOverlay
+import io.github.j0celyn22.potofgreedmanager.carddata.source.FactKeys
+import io.github.j0celyn22.potofgreedmanager.carddata.source.ManifestChanges
 import io.github.j0celyn22.potofgreedmanager.carddata.source.NameIndexReader
 import io.github.j0celyn22.potofgreedmanager.carddata.source.NegativeCache
 import io.github.j0celyn22.potofgreedmanager.carddata.source.CardInfoVersion
@@ -128,6 +130,19 @@ fun main(arguments: Array<String>) {
     check("source: konami_id from misc_info", source.cards[0].konamiId == 4000 && source.cards[9].konamiId == 12345 && source.cards[1].konamiId == null)
     check("source: facts can be switched off but konami_id stays", CardInfoReader.read(StringReader(CARD_INFO), keepFacts = false).let { it.cards[0].facts.size == 1 && it.cards[0].konamiId == 4000 })
     check("source: rarity codes", CardInfoReader.read(StringReader("{\"data\":[{\"id\":1,\"name\":\"A\",\"card_images\":[{\"id\":1}],\"card_sets\":[{\"set_code\":\"X-EN001\",\"set_rarity_code\":\"(UR)\"},{\"set_code\":\"X-EN002\",\"set_rarity_code\":\"(UR)\"}]}]}")).cards[0].rarityCodes == listOf("(UR)"))
+    val priced = CardInfoReader.read(StringReader("{\"data\":[{\"id\":1,\"name\":\"A\",\"card_images\":[{\"id\":1}],\"card_sets\":[{\"set_code\":\"X-EN001\",\"set_rarity_code\":\"(UR)\"},{\"set_code\":\"X-EN002\",\"set_rarity_code\":\"(C)\"},{\"set_code\":\"X-EN003\",\"set_rarity_code\":\"(UR)\"},{\"set_code\":\"X-EN004\",\"set_rarity_code\":\"\"}],\"card_prices\":[{\"cardmarket_price\":\"0.35\",\"tcgplayer_price\":\"1\"},{\"cardmarket_price\":\"9.99\"}]},{\"id\":2,\"name\":\"B\",\"card_images\":[{\"id\":2}],\"card_prices\":[{\"tcgplayer_price\":\"1\"}]},{\"id\":3,\"name\":\"C\",\"card_images\":[{\"id\":3}],\"card_prices\":[{\"cardmarket_price\":\"0.00\"}]},{\"id\":4,\"name\":\"D\",\"card_images\":[{\"id\":4}]}]}"))
+    check("source: Cardmarket price of the first entry only, the other prices dropped", priced.cards[0].facts[FactKeys.CARDMARKET_PRICE] == "0.35" && priced.cards[0].facts.keys.none { it.contains("tcgplayer") })
+    check("source: price 0.0 when the entry has none, 0.00 kept as written, no key without card_prices", priced.cards[1].facts[FactKeys.CARDMARKET_PRICE] == "0.0" && priced.cards[2].facts[FactKeys.CARDMARKET_PRICE] == "0.00" && !priced.cards[3].facts.containsKey(FactKeys.CARDMARKET_PRICE))
+    check("source: rarity_codes distinct, in file order, joined by |, an empty code kept (as the Desktop)", priced.cards[0].facts[FactKeys.RARITY_CODES] == "(UR)|(C)|" && !priced.cards[1].facts.containsKey(FactKeys.RARITY_CODES))
+    check("source: key names are the Desktop's", FactKeys.RARITY_CODES == "rarity_codes" && FactKeys.CARDMARKET_PRICE == "cardmarket_price")
+    check("source: facts off -> no price and no rarity facts", CardInfoReader.read(StringReader("{\"data\":[{\"id\":1,\"name\":\"A\",\"card_images\":[{\"id\":1}],\"card_sets\":[{\"set_rarity_code\":\"(UR)\"}],\"card_prices\":[{\"cardmarket_price\":\"1\"}]}]}"), keepFacts = false).cards[0].let { it.facts.isEmpty() && it.rarityCodes == listOf("(UR)") })
+    val baseCard = CardInfoReader.read(StringReader("{\"data\":[{\"id\":1,\"name\":\"A\",\"card_images\":[{\"id\":1}],\"card_sets\":[{\"set_rarity_code\":\"(C)\"}],\"card_prices\":[{\"cardmarket_price\":\"1.0\"}]}]}"))
+    val overlayCard = CardInfoReader.read(StringReader("{\"data\":[{\"id\":1,\"name\":\"A\",\"card_images\":[{\"id\":1}],\"card_sets\":[{\"set_rarity_code\":\"(R)\"}],\"card_prices\":[{\"cardmarket_price\":\"2.0\"}],\"misc_info\":[{\"genesys_points\":3}]}]}"))
+    val mergedFacts = CardInfoOverlay.merge(baseCard, overlayCard, "genesys").result.cards[0].facts
+    check("overlay: the base's price and rarity codes stay, the overlay adds no second ones", mergedFacts[FactKeys.CARDMARKET_PRICE] == "1.0" && mergedFacts[FactKeys.RARITY_CODES] == "(C)" && !mergedFacts.containsKey("genesys.cardmarket_price") && !mergedFacts.containsKey("genesys.rarity_codes") && mergedFacts["misc_info.genesys_points"] == "3")
+    val placeholderSource = CardInfoReader.read(StringReader("{\"data\":[{\"id\":1,\"name\":\"Placeholder Card\",\"card_images\":[{\"id\":1}]}]}"))
+    val placeholderIndex = CardIndexBuilder.build(placeholderSource, mapOf("en" to mapOf("Placeholder Card" to listOf(0, -1, 777))), listOf("en"))
+    check("builder: Konami IDs <= 0 of a name are never claimed (the Desktop's rule), the others are", placeholderIndex.index.card("1")!!.konamiIds == listOf(777) && placeholderIndex.index.passcodeForKonamiId(0) == null && placeholderIndex.index.passcodeForKonamiId(-1) == null && placeholderIndex.report.placeholderKonamiIds == 2)
     check("source: unknown fields skipped", source.cards[0].name == "Dark Magician")
     check("source: image id different from pass code", source.cards[2].imageIds == listOf("89631139"))
     check("source: no data array refused", try { CardInfoReader.read(StringReader("{\"x\":1}")); false } catch (error: JsonFormatException) { true })
@@ -195,8 +210,6 @@ fun main(arguments: Array<String>) {
 
     // Update policy
     val languages = listOf("en", "fr", "ja")
-    check("manifest: classify", UpdatePolicy.classify("fr", languages) is ManifestTarget.Language && UpdatePolicy.classify("_sets", languages) is ManifestTarget.SetList &&
-        UpdatePolicy.classify("LOB-EN", languages) is ManifestTarget.SetFile && UpdatePolicy.classify("12345", languages) is ManifestTarget.KonamiId && UpdatePolicy.classify("zzz", languages) is ManifestTarget.Other)
     val stored = CardInfoVersion("148.34", "2026-12-13 00:05:44")
     val remoteVersion = CardInfoVersionReader.read(StringReader("[{\"database_version\":\"148.35\",\"last_update\":\"2026-12-13 00:05:44\"}]"))
     check("version: reader", remoteVersion.databaseVersion == "148.35" && remoteVersion.lastUpdate == "2026-12-13 00:05:44")
@@ -205,8 +218,8 @@ fun main(arguments: Array<String>) {
     check("version: same version and date -> nothing", !UpdatePolicy.cardInfoStale(stored, CardInfoVersion("148.34", "2026-12-13 00:05:44")))
     check("version: other version or newer date -> download", UpdatePolicy.cardInfoStale(stored, remoteVersion) && UpdatePolicy.cardInfoStale(stored, CardInfoVersion("148.34", "2026-12-14 01:00:00")))
     check("version: check failed, file held -> keep it", !UpdatePolicy.cardInfoStale(stored, null))
-    val plan = UpdatePolicy.plan(true, 10, 12, setOf("fr", "_sets", "LOB-EN", "OLD-EN", "999"), languages, setOf("en", "fr", "ja"), listOf("LOB-EN", "LOB-FR", "NEW-EN"), setOf("LOB-EN", "LOB-FR"), true)
-    check("plan: revision behind -> files named by the manifests", plan.languagesToDownload == setOf("fr") && plan.downloadSetList && plan.setFilesToDownload == setOf("LOB-EN", "NEW-EN") && plan.newRevision == 12 && plan.downloadCardInfo)
+    val plan = UpdatePolicy.plan(true, 10, 12, ManifestChanges(setOf("fr", "de"), true, setOf("LOB-EN", "OLD-EN"), setOf(999)), languages, setOf("en", "fr", "ja"), listOf("LOB-EN", "LOB-FR", "NEW-EN"), setOf("LOB-EN", "LOB-FR"), true)
+    check("plan: revision behind -> what the manifest names (a language that is not wanted and a set file that is not held are ignored)", plan.languagesToDownload == setOf("fr") && plan.downloadSetList && plan.setFilesToDownload == setOf("LOB-EN", "NEW-EN") && plan.newRevision == 12 && plan.downloadCardInfo)
     check("plan: remote revision unreadable does not cancel cardinfo", UpdatePolicy.plan(true, 10, null, null, languages, setOf("en", "fr", "ja"), null, emptySet(), true).let { it.downloadCardInfo && it.newRevision == null })
     check("plan: manifests unreadable keeps the old revision", UpdatePolicy.plan(false, 10, 12, null, languages, setOf("en", "fr", "ja"), null, emptySet(), true).newRevision == null)
     check("plan: first run downloads what is absent", UpdatePolicy.plan(true, 0, 12, null, languages, emptySet(), listOf("A-EN", "B-EN"), emptySet(), false).let { it.languagesToDownload == languages.toSet() && it.downloadSetList && it.setFilesToDownload == setOf("A-EN", "B-EN") && it.newRevision == 12 })
@@ -266,6 +279,20 @@ fun main(arguments: Array<String>) {
     check("gate: confirmation is remembered", UpdateGate.decide(gateStore, ConnectionKind.UNMETERED, wifiOnly, false) == GateVerdict.PROCEED)
     val estimate = FirstDownloadEstimates.estimate(CardDataConfig(), 10.0)
     check("estimate: about 4,450 requests, at least 7 minutes at 10 per second", estimate.requests in 4400..4500 && estimate.minimumSeconds in 430..460)
+
+    // Real cardinfo.json alone (optional): the price and the rarity codes of every card
+    val cardInfoOnly = resolveFile(arguments.getOrNull(0), "cardinfo.json")
+    if (cardInfoOnly != null && File(cardInfoOnly).exists()) {
+        val everyCard = File(cardInfoOnly).bufferedReader(Charsets.UTF_8).use { CardInfoReader.read(it) }
+        val withPrice = everyCard.cards.count { it.facts.containsKey(FactKeys.CARDMARKET_PRICE) }
+        val withoutPrice = everyCard.cards.count { it.facts[FactKeys.CARDMARKET_PRICE]?.toDoubleOrNull() == 0.0 }
+        val setsButNoRarity = everyCard.cards.count { it.setCodes.isNotEmpty() && !it.facts.containsKey(FactKeys.RARITY_CODES) }
+        val rarityButNoSets = everyCard.cards.count { it.setCodes.isEmpty() && it.facts.containsKey(FactKeys.RARITY_CODES) }
+        println("REAL FACTS: ${everyCard.cards.size} cards, $withPrice with a Cardmarket price fact (of which $withoutPrice at 0), ${everyCard.cards.count { it.facts.containsKey(FactKeys.RARITY_CODES) }} with rarity codes")
+        check("real facts: every card has the Cardmarket price fact, numeric", withPrice == everyCard.cards.size && everyCard.cards.all { it.facts[FactKeys.CARDMARKET_PRICE]?.toDoubleOrNull() != null })
+        check("real facts: rarity_codes exactly for the cards that have sets", setsButNoRarity == 0 && rarityButNoSets == 0)
+        check("real facts: no other price key leaks in", everyCard.cards.none { card -> card.facts.keys.any { it.contains("tcgplayer") || it.contains("ebay") || it.contains("amazon") || it.contains("coolstuff") } })
+    }
 
     // Real files (optional): cardinfo.json, en.json [, fr.json, ja.json] [, ArtworkOrder.csv]
     val cardInfoPath = resolveFile(arguments.getOrNull(0), "cardinfo.json")

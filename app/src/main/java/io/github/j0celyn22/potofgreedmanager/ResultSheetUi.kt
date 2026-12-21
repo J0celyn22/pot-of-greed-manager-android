@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import io.github.j0celyn22.potofgreedmanager.carddata.ImageSize
+import io.github.j0celyn22.potofgreedmanager.display.CardPrice
 import io.github.j0celyn22.potofgreedmanager.display.CardSheet
 import io.github.j0celyn22.potofgreedmanager.display.LineView
 import io.github.j0celyn22.potofgreedmanager.display.NothingYet
@@ -59,7 +60,7 @@ private const val VIEWER_IMAGE_WIDTH_DP = 300
 /**
  * The result sheet (docs/spec/mobile-display.md). Collapsed: one strip. Expanded: names, the needed artwork large with arrows (or a swipe)
  * between the wanted lines, the details of the line, a row of all artworks of the card, Validate. Tapping the large image or double-tapping an artwork opens
- * a viewer; a single tap on an artwork says that it is the one on the table (`[S4-108]`). A card that left the view stays, dimmed ("last seen").
+ * a viewer; a single tap on an artwork says that it is the one on the table (`[S4-125]`). A card that left the view stays, dimmed ("last seen").
  */
 @Composable
 fun ResultSheet(
@@ -173,6 +174,15 @@ private fun SheetHeader(sheet: CardSheet) {
             val secondary = sheet.names.secondary
             if (secondary != null) {
                 Text(secondary, color = DIMMED_TEXT, fontSize = 12.sp, maxLines = 1)
+            }
+            val price = sheet.price
+            if (price != null) {
+                // `[S4-127]`: a price of 0 (not sold on Cardmarket now) is shown, with the 0 greyed.
+                Row {
+                    Text("Cardmarket ", color = DIMMED_TEXT, fontSize = 12.sp)
+                    Text(price.amount, color = if (price.isZero) DIMMED_TEXT else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(CardPrice.CURRENCY, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
             }
             if (sheet.stale) {
                 Text("last seen", color = DIMMED_TEXT, fontSize = 12.sp)

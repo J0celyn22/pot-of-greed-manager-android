@@ -110,7 +110,13 @@ class IndexRows(
                 setsByPasscode[row.passcode] ?: emptyList(),
             )
         }
-        return CardIndex(languages, cardsByPasscode, passcodeByKonamiId, passcodeByImageId)
+        val prices = HashMap<String, String>()
+        for (fact in facts) {
+            if (fact.key == FactKeys.CARDMARKET_PRICE) {
+                prices[fact.passcode.trim().trimStart('0')] = fact.value
+            }
+        }
+        return CardIndex(languages, cardsByPasscode, passcodeByKonamiId, passcodeByImageId, prices)
     }
 
     companion object {

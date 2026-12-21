@@ -6,6 +6,9 @@ package io.github.j0celyn22.potofgreedmanager.carddata.source
  * (`cardinfo.php?misc=yes&format=genesys`). The base file (`cardinfo.php?misc=yes`) stays the reference for everything; an overlay only adds facts.
  */
 object CardInfoOverlay {
+    /** Facts that belong to the base file: an overlay is asked at another time and must not add a second price or rarity list. */
+    private val baseOnlyFacts = setOf(FactKeys.CARDMARKET_PRICE, FactKeys.RARITY_CODES)
+
     /**
      * For every card of the overlay: `overlay.<format> = true`; each fact the base does not have is added under its own key (the Genesys points have
      * keys of their own, so they stay `misc_info.genesys_points`); a fact the base has with **another value** is added as `<format>.<key>` so that
@@ -28,6 +31,9 @@ object CardInfoOverlay {
             val facts = LinkedHashMap(card.facts)
             facts["overlay.$format"] = "true"
             for ((key, value) in extra.facts) {
+                if (key in baseOnlyFacts) {
+                    continue
+                }
                 val existing = card.facts[key]
                 if (existing == null) {
                     facts[key] = value

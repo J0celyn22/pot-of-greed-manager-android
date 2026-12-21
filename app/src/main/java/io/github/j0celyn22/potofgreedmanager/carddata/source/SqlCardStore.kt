@@ -50,6 +50,7 @@ object CardStoreSql {
     const val SELECT_KONAMI = "SELECT konami_id, passcode, position FROM konami"
     const val SELECT_NAMES = "SELECT passcode, language, name FROM card_name"
     const val SELECT_SETS = "SELECT passcode, set_code FROM card_set"
+    const val SELECT_FACTS_OF_KEY = "SELECT passcode, key, value FROM card_fact WHERE key = ?"
     const val SELECT_FACTS_OF = "SELECT key, value FROM card_fact WHERE passcode = ? ORDER BY key"
     const val DELETE_PRINT_CODES = "DELETE FROM print_code WHERE set_code = ?"
     const val INSERT_PRINT_CODE = "INSERT OR REPLACE INTO print_code(set_code, suffix, konami_id) VALUES (?, ?, ?)"
@@ -118,7 +119,9 @@ class SqlCardStore(private val sql: SqlExecutor, private val clock: () -> Long =
         val konamis = sql.query(CardStoreSql.SELECT_KONAMI).map { KonamiRow((it[0] as Long).toInt(), (it[1] as Long).toString(), (it[2] as Long).toInt()) }
         val names = sql.query(CardStoreSql.SELECT_NAMES).map { NameRow((it[0] as Long).toString(), it[1] as String, it[2] as String) }
         val sets = sql.query(CardStoreSql.SELECT_SETS).map { SetRow((it[0] as Long).toString(), it[1] as String) }
-        return IndexRows(languages, cards, artworks, konamis, names, sets, emptyList()).toIndex()
+        // Only the price is read, one value per card, so that the display needs no query (`[S4-127]`).
+        val prices = sql.query(CardStoreSql.SELECT_FACTS_OF_KEY, FactKeys.CARDMARKET_PRICE).map { FactRow((it[0] as Long).toString(), it[1] as String, it[2] as String) }
+        return IndexRows(languages, cards, artworks, konamis, names, sets, prices).toIndex()
     }
 
     override fun facts(passcode: String): Map<String, String> {

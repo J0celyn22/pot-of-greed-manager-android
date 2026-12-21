@@ -1,6 +1,6 @@
 # Mobile card database (built on the phone from the downloaded sources)
 
-Status: DRAFT 6, 16/12/2026 (decision numbers `[S4-93]` to `[S4-95]` added; the Desktop's version of this design is `docs/spec/card-database.md`). DRAFT 5, 13/12/2026 (validated on the owner's phone: first-download question, build of about 5 minutes with the screen off, names in two languages and images; user data 2.15 GB of which a leftover old pack is suspected, see section 5). DRAFT 4, 12/12/2026 (DRAFT 3 plus the first real run, the owner's correction about `misc=yes`, files kept until invalidated, and the facts of a complete database; DRAFT 3 = DRAFT 2 plus the owner's answers of the second 12/12 round: the database is **complete from the first build** (no lazy repair), `checkDBVer.php` gives the cardinfo version, a downloaded cardinfo is used at once, and a SQLite store is proposed in section 13). Written by the Mobile conversation from the Desktop code in `master` (`addresses.json`,
+Status: DRAFT 7, 21/12/2026 (`[S4-127]`: the price and the rarity codes are kept as facts, same keys as the Desktop, schema 1 unchanged, field inventory in section 14; `[S4-128]`: the manifest is read in its real shape and ONE request per update is enough, section 8; the Mobile decisions `[S4-107]` to `[S4-109]` of the previous conversation were renumbered `[S4-124]` to `[S4-126]` because the Desktop conversation had taken those numbers). DRAFT 6, 16/12/2026 (decision numbers `[S4-93]` to `[S4-95]` added; the Desktop's version of this design is `docs/spec/card-database.md`). DRAFT 5, 13/12/2026 (validated on the owner's phone: first-download question, build of about 5 minutes with the screen off, names in two languages and images; user data 2.15 GB of which a leftover old pack is suspected, see section 5). DRAFT 4, 12/12/2026 (DRAFT 3 plus the first real run, the owner's correction about `misc=yes`, files kept until invalidated, and the facts of a complete database; DRAFT 3 = DRAFT 2 plus the owner's answers of the second 12/12 round: the database is **complete from the first build** (no lazy repair), `checkDBVer.php` gives the cardinfo version, a downloaded cardinfo is used at once, and a SQLite store is proposed in section 13). Written by the Mobile conversation from the Desktop code in `master` (`addresses.json`,
 `DataBaseUpdate`, `FileFetcher`, `CardDatabaseManager`, `KonamiIdToNames`, `PrintCodeToKonamiId`, `Database.createAllCardsList`,
 `CardFactory`). Replaces the card pack of `mobile-display.md` DRAFT 4 (`[S4-77]`). Nothing here was run on a phone.
 Marks: `[VERIFY]` = a fact about an online source that the author could not fetch from his environment (the owner can check it
@@ -195,9 +195,16 @@ Principle (owner, 12/12): a file that is on the phone is not downloaded again un
 - **A new cardinfo is used as soon as it is downloaded, not after a restart.** Order: download to a temporary name; parse it completely (a damaged file is refused and the old one stays);
   build the new index; swap the index in memory in one step (the sheet reads the new one from its next lookup); store the new file and the new version pair; delete the old file last.
   The previous file is never removed before the new one has been proved good.
-- S2 and S3: the revision of S6 against `source/revision.txt`; for each revision in between, the manifest lists changed names (`UpdatePolicy.classify`: language, `_sets`, set code, Konami ID).
-  The phone downloads again the languages and `_sets` it holds and the set files it holds that are named (`UpdatePlan.setFilesToDownload`, which also lists the set files not held yet), then rebuilds the index and swaps it as above. A Konami ID in a manifest only drops that answer from `konami_answers`.
-  The revision is advanced only when the manifests were all read.
+- S2 and S3 (`[S4-128]`): the revision of S6 (`manifest/0`, header `x-cache-revision`) against the stored revision. When the stored one is behind, **one** request is made: `manifest/<stored revision>`. It lists every path
+  changed since that revision, so the manifests of the revisions in between add nothing (the earlier loop, one request per revision, is removed). Real shape (manifests 32999 to 33652, kept in `tools/carddata_test/fixtures/manifests`):
+  `{"data":{"card":{"<konami id>":1},"idx":{"card":{"name":{"<language>":1}},"printcode":{"_sets":1,"<set code>":1}},"meta":{},"qa":{}}}`. `ManifestReader.read` takes `data.idx.card.name.<language>`,
+  `data.idx.printcode._sets`, `data.idx.printcode.<set code>` and `data.card.<konami id>`, and skips the rest; the value is not looked at (a `0` marks a set that no longer exists and the Desktop invalidates it as well).
+  The earlier reader took the keys of the third level and, on these manifests, read `card`, `printcode`, `index`... instead of `ja` or `VJMP-JP`, so no name index and no set file was ever invalidated by a manifest.
+  The phone downloads again the languages it wants and the set list when `_sets` is named, and the set files it holds that are named (`UpdatePlan.setFilesToDownload`, which also lists the set files not held yet), then rebuilds
+  the index and swaps it as above. A Konami ID or a set file named by the manifest is removed from the "not found" answers (`NegativeCache.forget`), so it is asked once more. The revision is advanced only when the manifest was read
+  and everything asked was stored.
+  Proof that one request is enough: manifests 33000, 33650 and 33651 were fetched on 19/12 and each lists a subset of the one before (1,374, 56 and 52 cards; 33651 is contained in 33650, itself contained in 33000); 32999 and 33000 are identical.
+  `CardDataUpdaterTest` checks this on the real files. One limit: no pair of manifests fetched at the same time held a language or a set file in the later one (only 33000 does), so the proof for those paths is the Desktop's `[S4-101]`.
 - Offline or error: the old files stay in use, the next run tries again (the Desktop's persisted "stale" set; the phone keeps it as `source/stale.txt`).
 - After an update the open list is not touched; images are looked up again by image id.
 - Notice line under the top bar: "card data from <date>, updating..." / "update failed, using <date>".
@@ -208,7 +215,8 @@ and a local HTTP server for the real connection code):
 - first run: 19 requests for the small fixture, all through `RequestPacer`; second run with nothing new: 2 requests (`checkDBVer.php` and `manifest/0`), no rebuild, no hand-over;
 - a new `database_version` downloads cardinfo and the overlays, rebuilds and hands the new index to the app at once (`onIndex`); the "not found" answers of the old epoch are asked once more;
 - a damaged or refused cardinfo (HTML page, 503) leaves the held file, the stored version and the index untouched;
-- a manifest that names a language and a set file downloads only those two; the revision advances only when everything asked was stored;
+- a manifest that names a language and a set file downloads only those two; the revision advances only when everything asked was stored; three revisions behind still costs one manifest request;
+- a store built before `[S4-127]` is rebuilt once from the held `cardinfo.json` (meta `facts_format` = 2), with no download;
 - an unreadable revision does not cancel the cardinfo update (the Desktop's `updateCache` would stop);
 - a stopped run (cancel, or 5 "try later" answers in a row) keeps what it stored; the next run asks only for the missing set files, and cardinfo is not downloaded again (building is local and runs even after a cancel, so the downloaded version is recorded);
 - the unreached Konami IDs are kept in the store (`unreached_konami`), so an interrupted run resumes the one-request-each step.
@@ -230,7 +238,7 @@ Konami's and YGOPRODeck's / YGOResources' data: their terms apply to any distrib
 
 ## 10. Tests (JVM, pure Kotlin)
 
-`tools/carddata_test/CardDataTest.kt` (written, 72 checks pass; with real files it also prints the join report and compares the artwork order with `ArtworkOrder.csv`): the streaming reader, the builder on a small fixture of S1 and S2 (a card with 3 artworks, a renamed card, a name with `&amp;`, a card absent from S2,
+`tools/carddata_test/CardDataTest.kt` (115 checks pass with the real `cardinfo.json`, `CardDataUpdaterTest` 40 on the in-memory store; with real files it also prints the join report and compares the artwork order with `ArtworkOrder.csv`): the streaming reader, the builder on a small fixture of S1 and S2 (a card with 3 artworks, a renamed card, a name with `&amp;`, a card absent from S2,
 a Konami ID absent from S1), the streaming reader on a truncated file, the artwork-order comparison with `ArtworkOrder.csv` (run on the real files by the owner), the print code
 resolution (set code split by longest prefix of `_sets`), the update decision (revision and age).
 
@@ -276,3 +284,37 @@ about 1.2 s, loaded in about 0.4 s, file about 21 MB `[MEASURE on the phone]`. `
 
 Costs: a schema version to maintain; a Desktop dependency (`sqlite-jdbc`) when the Desktop adopts it.
 
+
+## 14. Fields: the Desktop's store and the phone's (`[S4-127]`, 21/12/2026)
+
+Both read the same `cardinfo.php?misc=yes` with the same rules (`CardInfoReader`: top-level scalars as facts under their own key, an array of scalars joined by `|`, `banlist_info.<key>` and the first `misc_info`
+object as `misc_info.<key>`, `views`, `viewsweek`, `upvotes` and `downvotes` dropped) and the same schema version 1 (`card_fact` = key and value per card; the phone's `CardStoreSql` and the Desktop's
+`card-store-schema-v1.sql` have identical text, 11 statements). Checked on `cardinfo.json` of database version 148.34 (14,735 cards).
+
+| Field | Source | Desktop key | Phone key | Status |
+| --- | --- | --- | --- | --- |
+| Main pass code, artworks | `id`, `card_images[].id` in file order | `card`, `artwork` rows | same | same (125 cards with several artworks, 172 extra images) |
+| English name | `name` | `card.name` | same | same |
+| Konami ID | `misc_info[0].konami_id` | `konami` rows (first claimant wins) + `misc_info.konami_id` | same | same: 287 cards have no usable id (216 without one, 71 with an id `<= 0`); ids `<= 0` are never claimed, every Konami ID of a name belongs to the card, a claimed one stays with the first card (the phone claimed placeholders of the name indexes before `[S4-127]`, now fixed) |
+| Other names, print codes | ygoresources S2, S3 | `card_name`, `print_code` | same | same |
+| Set codes | `card_sets[].set_code` | `card_set` rows | same | same |
+| Text and type | `desc`, `type`, `humanReadableCardType`, `frameType`, `race`, `typeline` (joined) | same keys | same | same |
+| Monster values | `atk`, `def`, `level`, `attribute`, `scale`, `linkval`, `linkmarkers` (joined), `pend_desc`, `monster_desc` | same keys | same | same (the Desktop also reads a `rank` fact, which ygoprodeck does not send) |
+| Archetype | `archetype` | `archetype` | same | same |
+| Banlist | `banlist_info.*` | same keys | same | same |
+| Other misc | `misc_info.tcg_date`, `ocg_date`, `formats`, `md_rarity`, `has_effect`, `beta_name`, `beta_id`, `treated_as`, `staple`, `question_atk`, `question_def`, Genesys points from the overlays | same keys, `overlay.<format>` | same | same |
+| Rarity codes | `card_sets[].set_rarity_code`, distinct, file order, joined by `\|` (an empty code is kept: 1,490 entries of the file have one) | `rarity_codes` | `rarity_codes` | **added now** (14,178 cards, the ones with sets); the overlay never adds a second one |
+| Cardmarket price | `card_prices[0].cardmarket_price` (`0.0` when the entry has none) | `cardmarket_price` | `cardmarket_price` | **added now** (every card has the fact; 522 are `0.00`, meaning no price) |
+| Other prices | `tcgplayer_price`, `ebay_price`, `amazon_price`, `coolstuffinc_price` | dropped | dropped | same, on purpose |
+| Per-print data | `set_name`, `set_rarity`, `set_price` | dropped | dropped | same: the rarity is a card-level list, not per print |
+| Link to the card page | `ygoprodeck_url` | dropped | dropped | same |
+
+Key names: the Desktop spec (`card-database.md`, `[S4-99]` and `[S4-121]`) and its code in `master` both say `rarity_codes` and `cardmarket_price`; the phone follows them (`FactKeys`). Nothing here needs a schema change;
+version 2 stays a decision for when a field really needs a column. The facts are all there for filters later; no interface for them now. The price is shown on the sheet since `[S4-129]` (section 15).
+
+## 15. Price on the sheet (`[S4-129]`, 21/12/2026)
+
+- The Cardmarket price of an identified card is shown in the header of the sheet, under the names: `Cardmarket 0.35€`. The amount is written as the store has it (`cardmarket_price`, two decimals from ygoprodeck, a dot).
+- A price of 0 (`0.00`, `0.0`, `0`) means the card is not sold on Cardmarket at the moment. It is **never hidden**: it shows `0€` with the `0` greyed (522 cards of the file of 13/12). A card with no `cardmarket_price` fact (a store not yet rebuilt, an unknown card, no catalog) and a value that is not a number or is negative show no price line.
+- Source: the store only, nothing downloaded and no query while scanning. `CardIndex` holds one string per card (`cardmarketPrice`, about 15,000 short strings), filled by the builder after an update and by `SqlCardStore.loadIndex` (one query on `card_fact` for the key `cardmarket_price`, no schema change). `CardCatalog.cardmarketPrice` gives it to the display; `CardPrice.from` (pure Kotlin, `display/CardPrice.kt`) decides what is shown; `CardSheet.price` carries it for every kind of sheet.
+- Not done on purpose: a price per edition or rarity (the store has the card's price only), another currency, a decimal comma, the date of the price. Tests: `tools/display_test` (5 checks), `CardDataUpdaterTest` (the loaded index carries the price).

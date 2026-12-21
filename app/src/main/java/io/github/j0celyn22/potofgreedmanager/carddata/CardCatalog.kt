@@ -22,4 +22,9 @@ interface CardCatalog {
     fun mainPasscode(code: String): String? {
         return null
     }
+
+    /** The Cardmarket price as written in the store (`0.35`; `0.00` = not sold on Cardmarket now), or null when there is none. Memory only. */
+    fun cardmarketPrice(passcode: String): String? {
+        return null
+    }
 }

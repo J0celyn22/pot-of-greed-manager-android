@@ -8,7 +8,7 @@ import kotlin.math.sqrt
 /**
  * Which artwork of a card is on the table. index = position in the card's artwork list (0-based), score = similarity of the best artwork,
  * margin = score of the best minus the score of the second. confident: the margin and the score are high enough for the artwork to be
- * preselected (docs/spec/mobile-display.md, section 6, `[S4-108]`).
+ * preselected (docs/spec/mobile-display.md, section 6, `[S4-125]`).
  */
 class ArtworkGuess(val index: Int, val score: Float, val margin: Float, val confident: Boolean)
 

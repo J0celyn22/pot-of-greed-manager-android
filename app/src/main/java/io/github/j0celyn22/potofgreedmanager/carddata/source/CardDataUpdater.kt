@@ -85,6 +85,9 @@ class UpdateReport {
     }
 }
 
+/** Version of the set of facts kept per card: 1 = before `[S4-127]`, 2 = with `cardmarket_price` and `rarity_codes`. Raise it to rebuild from the held cardinfo.json. */
+private const val FACTS_FORMAT = "2"
+
 /**
  * One update run of the card data (docs/spec/mobile-card-database.md, sections 3 and 8). Steps are independent: a failure in one never cancels the
  * others. Everything a run downloads is checked before it replaces what is held; the store is written in transactions, so a stopped run is resumed
@@ -106,6 +109,7 @@ class CardDataUpdater(
     private val revisionKey = "ygoresources_revision"
     private val versionKey = "cardinfo_version"
     private val lastUpdateKey = "cardinfo_last_update"
+    private val factsFormatKey = "facts_format"
 
     fun run(): UpdateReport {
         val report = UpdateReport()
@@ -135,15 +139,20 @@ class CardDataUpdater(
         // ── ygoresources: names, set list, set files ───────────────────────────
         val remoteRevision = fetchRevision(report)
         val localRevision = store.meta(revisionKey)?.toIntOrNull() ?: 0
-        var manifestKeys: Set<String>? = null
+        var manifest: ManifestChanges? = null
         if (remoteRevision != null && localRevision != 0 && localRevision < remoteRevision) {
-            manifestKeys = fetchManifests(localRevision, remoteRevision, report)
+            manifest = fetchManifest(localRevision, report)
+            if (manifest != null) {
+                // What the manifest names has changed at the source: an earlier "not found" for it is worth one new request.
+                manifest.konamiIds.forEach { negatives.forget(it.toString()) }
+                manifest.setCodes.forEach { negatives.forget("printcode/$it") }
+            }
         }
-        val firstPlan = UpdatePolicy.plan(false, localRevision, remoteRevision, manifestKeys, config.languages, files.heldLanguages(config.languages), readSetList(), store.heldSetCodes(), files.setList.exists())
+        val firstPlan = UpdatePolicy.plan(false, localRevision, remoteRevision, manifest, config.languages, files.heldLanguages(config.languages), readSetList(), store.heldSetCodes(), files.setList.exists())
         if (firstPlan.downloadSetList && !isCancelled()) {
             downloadSetList(report)
         }
-        val plan = UpdatePolicy.plan(false, localRevision, remoteRevision, manifestKeys, config.languages, files.heldLanguages(config.languages), readSetList(), store.heldSetCodes(), files.setList.exists())
+        val plan = UpdatePolicy.plan(false, localRevision, remoteRevision, manifest, config.languages, files.heldLanguages(config.languages), readSetList(), store.heldSetCodes(), files.setList.exists())
         for (language in plan.languagesToDownload.sorted()) {
             if (isCancelled()) {
                 report.aborted = true
@@ -165,7 +174,8 @@ class CardDataUpdater(
         }
 
         // ── Build, save, hand over ─────────────────────────────────────────────
-        val needIndex = store.meta("languages") == null
+        // A store built before `[S4-127]` has no price and no rarity codes: it is rebuilt once from the held cardinfo.json (no download).
+        val needIndex = store.meta("languages") == null || store.meta(factsFormatKey) != FACTS_FORMAT
         var built: BuildResult? = null
         // Building is local work: it also runs after a cancel or an abort, so that what was downloaded (and its version) is never wasted.
         if (changed || needIndex) {
@@ -300,28 +310,27 @@ class CardDataUpdater(
         return revision
     }
 
-    /** The names listed by the manifests of revisions local..remote-1, or null when one of them cannot be read (the revision is then not advanced). */
-    private fun fetchManifests(local: Int, remote: Int, report: UpdateReport): Set<String>? {
-        val keys = HashSet<String>()
-        for (revision in local until remote) {
-            val target = files.temporaryFile("manifest$revision.json")
-            pacer.acquire()
-            val response = http.fetch(config.manifestUrl(revision), target)
-            if (DownloadPolicy.classify(response.status) != DownloadOutcome.SUCCESS) {
-                report.note("manifest $revision not readable (status ${response.status})")
-                target.delete()
-                return null
-            }
-            try {
-                files.open(target).use { keys.addAll(ManifestReader.changedNames(it)) }
-            } catch (error: Exception) {
-                report.note("manifest $revision refused: ${error.message}")
-                return null
-            } finally {
-                target.delete()
-            }
+    /**
+     * What changed since the held revision, or null when it cannot be read (the revision is then not advanced). One request is enough: the
+     * manifest of a revision lists every path changed since that revision (`[S4-128]`), so the manifests of the later revisions add nothing.
+     */
+    private fun fetchManifest(local: Int, report: UpdateReport): ManifestChanges? {
+        val target = files.temporaryFile("manifest$local.json")
+        pacer.acquire()
+        val response = http.fetch(config.manifestUrl(local), target)
+        if (DownloadPolicy.classify(response.status) != DownloadOutcome.SUCCESS) {
+            report.note("manifest $local not readable (status ${response.status})")
+            target.delete()
+            return null
         }
-        return keys
+        return try {
+            files.open(target).use { ManifestReader.read(it) }
+        } catch (error: Exception) {
+            report.note("manifest $local refused: ${error.message}")
+            null
+        } finally {
+            target.delete()
+        }
     }
 
     private fun readSetList(): List<String>? {
@@ -434,6 +443,7 @@ class CardDataUpdater(
                 store.setMeta(lastUpdateKey, version.lastUpdate)
             }
             store.setMeta("unreached_konami", result.report.unreachedKonamiIds.joinToString(","))
+            store.setMeta(factsFormatKey, FACTS_FORMAT)
         }
         report.indexBuilt = true
         report.buildReport = result.report
@@ -516,36 +526,90 @@ class CardDataUpdater(
     }
 }
 
-/** ygoresources manifests: an object of objects of objects; the changed names are the keys of the third level (as `DataBaseUpdate.invalidatePaths`). */
+/**
+ * ygoresources manifests (`[S4-128]`, shape checked on real manifests 32999, 33000, 33650, 33651 and 33652): `data.card.<konami id>`,
+ * `data.idx.card.name.<language>`, `data.idx.printcode.<set code>` and `data.idx.printcode._sets`. The value is not looked at: 31 of the 1,324 set codes of manifest 33000 have the value 0 (sets that
+ * no longer exist), and the Desktop invalidates every key it finds. Everything else (`meta`, `qa`, the other `idx.card` fields) is skipped.
+ */
 object ManifestReader {
-    fun changedNames(reader: Reader): Set<String> {
+    fun read(reader: Reader): ManifestChanges {
         val source = JsonPullReader(reader)
-        val names = LinkedHashSet<String>()
+        val languages = LinkedHashSet<String>()
+        val setCodes = LinkedHashSet<String>()
+        val konamiIds = LinkedHashSet<Int>()
+        var setListChanged = false
         source.beginObject()
         while (source.hasNext()) {
-            source.nextName()
-            if (source.peek() != JsonToken.BEGIN_OBJECT) {
-                source.skipValue()
-                continue
-            }
-            source.beginObject()
-            while (source.hasNext()) {
-                source.nextName()
-                if (source.peek() != JsonToken.BEGIN_OBJECT) {
-                    source.skipValue()
-                    continue
-                }
+            val name = source.nextName()
+            if (name == "data" && source.peek() == JsonToken.BEGIN_OBJECT) {
                 source.beginObject()
                 while (source.hasNext()) {
-                    names.add(source.nextName())
-                    source.skipValue()
+                    when (source.nextName()) {
+                        "card" -> readFlags(source) { key -> key.toIntOrNull()?.let { konamiIds.add(it) } }
+                        "idx" -> readIndex(source, languages, setCodes) { setListChanged = true }
+                        else -> source.skipValue()
+                    }
                 }
                 source.endObject()
+            } else {
+                source.skipValue()
             }
-            source.endObject()
         }
         source.endObject()
         source.requireEndOfDocument()
-        return names
+        return ManifestChanges(languages, setListChanged, setCodes, konamiIds)
+    }
+
+    private fun readIndex(source: JsonPullReader, languages: MutableSet<String>, setCodes: MutableSet<String>, onSetList: () -> Unit) {
+        if (source.peek() != JsonToken.BEGIN_OBJECT) {
+            source.skipValue()
+            return
+        }
+        source.beginObject()
+        while (source.hasNext()) {
+            when (source.nextName()) {
+                "card" -> readCardIndex(source, languages)
+                "printcode" -> readFlags(source) { key ->
+                    if (key == "_sets") {
+                        onSetList()
+                    } else {
+                        setCodes.add(key)
+                    }
+                }
+                else -> source.skipValue()
+            }
+        }
+        source.endObject()
+    }
+
+    private fun readCardIndex(source: JsonPullReader, languages: MutableSet<String>) {
+        if (source.peek() != JsonToken.BEGIN_OBJECT) {
+            source.skipValue()
+            return
+        }
+        source.beginObject()
+        while (source.hasNext()) {
+            if (source.nextName() == "name") {
+                readFlags(source) { key -> languages.add(key) }
+            } else {
+                source.skipValue()
+            }
+        }
+        source.endObject()
+    }
+
+    /** An object whose keys are the changed names: `onKey` is called for each key, whatever its value (a non-object is skipped). */
+    private fun readFlags(source: JsonPullReader, onKey: (String) -> Unit) {
+        if (source.peek() != JsonToken.BEGIN_OBJECT) {
+            source.skipValue()
+            return
+        }
+        source.beginObject()
+        while (source.hasNext()) {
+            val key = source.nextName()
+            source.skipValue()
+            onKey(key)
+        }
+        source.endObject()
     }
 }

@@ -63,6 +63,7 @@ class CardSheet(
     val artworkImageIds: List<String>,
     val selectedArtwork: Int? = null,
     val artworkGuessed: Boolean = false,
+    val price: CardPrice? = null,
 ) : SheetState {
     val selected: LineView?
         get() = if (kind == SheetKind.NEEDED) lines.getOrNull(selectedLine) else null
@@ -104,29 +105,30 @@ object ResultSheetBuilder {
         val artworkImageIds = database?.artworkImageIds(card.passcode) ?: emptyList()
         val artwork = ResultSession.artworkNumber(session)?.takeIf { it in 1..artworkImageIds.size }
         val guessed = artwork != null && ResultSession.artworkGuessed(session)
+        val price = CardPrice.from(database?.cardmarketPrice(card.passcode))
         if (wantedList == null) {
-            return CardSheet(card.passcode, names, stale, SheetKind.NO_LIST, emptyList(), 0, artworkImageIds, artwork, guessed)
+            return CardSheet(card.passcode, names, stale, SheetKind.NO_LIST, emptyList(), 0, artworkImageIds, artwork, guessed, price)
         }
         val entries = wantedList.entriesForPasscode(card.passcode)
         if (entries.isEmpty()) {
-            return CardSheet(card.passcode, names, stale, SheetKind.NOT_NEEDED, emptyList(), 0, artworkImageIds, artwork, guessed)
+            return CardSheet(card.passcode, names, stale, SheetKind.NOT_NEEDED, emptyList(), 0, artworkImageIds, artwork, guessed, price)
         }
         val open = entries.filter { validation.remaining(it) > 0 }
         if (open.isEmpty()) {
             val lines = entries.mapIndexed { position, entry -> lineView(entry, validation, position, entries.size, artworkImageIds) }
-            return CardSheet(card.passcode, names, stale, SheetKind.DONE, lines, 0, artworkImageIds, artwork, guessed)
+            return CardSheet(card.passcode, names, stale, SheetKind.DONE, lines, 0, artworkImageIds, artwork, guessed, price)
         }
         if (artwork == null) {
             val lines = open.mapIndexed { position, entry -> lineView(entry, validation, position, open.size, artworkImageIds) }
-            return CardSheet(card.passcode, names, stale, SheetKind.NEEDED, lines, selectedLineIndex(lines, session.selectedEntryIndex), artworkImageIds, null, false)
+            return CardSheet(card.passcode, names, stale, SheetKind.NEEDED, lines, selectedLineIndex(lines, session.selectedEntryIndex), artworkImageIds, null, false, price)
         }
         val accepting = linesAcceptingArtwork(open, artwork)
         if (accepting.isEmpty()) {
-            return CardSheet(card.passcode, names, stale, SheetKind.NO_MATCH, emptyList(), 0, artworkImageIds, artwork, guessed)
+            return CardSheet(card.passcode, names, stale, SheetKind.NO_MATCH, emptyList(), 0, artworkImageIds, artwork, guessed, price)
         }
         val lines = accepting.mapIndexed { position, entry -> lineView(entry, validation, position, accepting.size, artworkImageIds) }
         val chosen = lines.indexOfFirst { it.entryIndex == session.selectedEntryIndex }
-        return CardSheet(card.passcode, names, stale, SheetKind.NEEDED, lines, if (chosen >= 0) chosen else 0, artworkImageIds, artwork, guessed)
+        return CardSheet(card.passcode, names, stale, SheetKind.NEEDED, lines, if (chosen >= 0) chosen else 0, artworkImageIds, artwork, guessed, price)
     }
 
     /** The open lines that accept artwork `artwork`: the ones asking for exactly it first, then the ones that take any artwork (file order inside each group). */

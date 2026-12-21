@@ -1,6 +1,4 @@
-[app](../../../../../../../T%C3%A9l%C3%A9chargements/android_delivery_S4-109%20%283%29/app)
-[docs](../../../../../../../T%C3%A9l%C3%A9chargements/android_delivery_S4-109%20%283%29/docs)
-[tools](../../../../../../../T%C3%A9l%C3%A9chargements/android_delivery_S4-109%20%283%29/tools)# Specs: where each document lives
+# Specs: where each document lives
 
 A document lives in **one repo only**; the other repo has a pointer here (decided by the owner, 20/12/2026).
 

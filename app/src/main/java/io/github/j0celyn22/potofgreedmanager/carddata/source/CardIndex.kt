@@ -50,6 +50,7 @@ class CardIndex(
     private val cardsByPasscode: Map<String, BuiltCard>,
     private val passcodeByKonamiId: Map<Int, String>,
     private val passcodeByImageId: Map<String, String>,
+    private val cardmarketPrices: Map<String, String> = emptyMap(),
 ) {
     val cardCount: Int
         get() = cardsByPasscode.size
@@ -59,6 +60,14 @@ class CardIndex(
 
     fun card(passcode: String): BuiltCard? {
         return cardsByPasscode[passcode.trim().trimStart('0')]
+    }
+
+    /**
+     * The Cardmarket price of the card as the store keeps it (`cardmarket_price`, `[S4-127]`: `0.00` = not sold on Cardmarket now), or null when
+     * the store has none for this card. Held in memory with the index, so that the scan path reads no file and no database.
+     */
+    fun cardmarketPrice(passcode: String): String? {
+        return cardmarketPrices[passcode.trim().trimStart('0')]
     }
 
     fun passcodeForKonamiId(konamiId: Int): String? {
@@ -94,8 +103,8 @@ class BuildResult(val index: CardIndex, val report: BuildReport)
  * Builds the card database from cardinfo.json, the name indexes and (when given) the print code table, in phases:
  *
  * 0. the `konami_id` of cardinfo itself when the file has it (`misc=yes`): an ID join, claimed first so that it always wins;
- * 1. exact English name (the Desktop's rule), and **every** Konami ID of the name belongs to the card (the Desktop keeps the first and
- *    asks the network for the others);
+ * 1. exact English name (the Desktop's rule), and **every** Konami ID of the name belongs to the card (the same on the Desktop); a Konami ID
+ *    claimed by two cards stays with the first, and IDs `<= 0` are placeholders that nobody claims;
  * 2. name after normalisation (HTML entities, Latin accents, case, punctuation), only when exactly one English name has that form;
  * 3. for a card still alone: its print codes (`card_sets` of cardinfo) through the print code table give a Konami ID;
  * 4. Konami IDs answered earlier by the network (`extraKonamiToPasscode`, kept on disk) are added to their card.
@@ -140,6 +149,10 @@ object CardIndexBuilder {
         val disagreements = ArrayList<String>()
 
         fun claim(passcode: String, konamiId: Int): Boolean {
+            // Zero and negative IDs are placeholders of the name indexes: never claimed (the Desktop's rule, `CardIndexBuilder`).
+            if (konamiId <= 0) {
+                return false
+            }
             val owner = passcodeByKonamiId[konamiId]
             if (owner == null) {
                 passcodeByKonamiId[konamiId] = passcode
@@ -234,7 +247,14 @@ object CardIndexBuilder {
         }
         val placeholders = allEnglishIds.count { it <= 0 }
         val unreached = allEnglishIds.filter { it > 0 && !passcodeByKonamiId.containsKey(it) }.sorted()
-        val index = CardIndex(languages, cards, passcodeByKonamiId, passcodeByImageId)
+        val prices = HashMap<String, String>()
+        for (sourceCard in source.cards) {
+            val price = sourceCard.facts[FactKeys.CARDMARKET_PRICE]
+            if (price != null) {
+                prices[sourceCard.passcode.trim().trimStart('0')] = price
+            }
+        }
+        val index = CardIndex(languages, cards, passcodeByKonamiId, passcodeByImageId, prices)
         val report = BuildReport(
             cards.size,
             counts[JoinKind.KONAMI_FIELD] ?: 0,

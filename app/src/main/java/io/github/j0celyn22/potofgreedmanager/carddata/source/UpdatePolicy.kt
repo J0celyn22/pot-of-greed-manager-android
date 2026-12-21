@@ -1,13 +1,20 @@
 package io.github.j0celyn22.potofgreedmanager.carddata.source
 
-/** What a name found in a ygoresources manifest stands for (the manifest keys are bare: `en`, `_sets`, `LOB-EN`, `12345`). */
-sealed class ManifestTarget {
-    class Language(val language: String) : ManifestTarget()
-    object SetList : ManifestTarget()
-    class SetFile(val setCode: String) : ManifestTarget()
-    class KonamiId(val konamiId: Int) : ManifestTarget()
-    class Other(val name: String) : ManifestTarget()
-}
+/**
+ * What one ygoresources manifest says changed since its revision (`[S4-128]`). The real shape is
+ * `{"data":{"card":{"<konami id>":1},"idx":{"card":{"name":{"<language>":1}},"printcode":{"_sets":1,"<set code>":1}},"meta":{},"qa":{}}}`;
+ * only the paths below are used, the rest is skipped.
+ */
+class ManifestChanges(
+    /** `data.idx.card.name.<language>`: the name indexes that changed. */
+    val languages: Set<String>,
+    /** `data.idx.printcode._sets`: the list of sets changed. */
+    val setListChanged: Boolean,
+    /** `data.idx.printcode.<set code>`: the set files that changed. */
+    val setCodes: Set<String>,
+    /** `data.card.<konami id>`: the cards that changed (a "not found" answer kept for one of them is worth asking again). */
+    val konamiIds: Set<Int>,
+)
 
 /** What the update has to do, decided from facts only (no I/O here). */
 class UpdatePlan(
@@ -20,23 +27,6 @@ class UpdatePlan(
 )
 
 object UpdatePolicy {
-
-    fun classify(key: String, languages: Collection<String>): ManifestTarget {
-        if (key in languages) {
-            return ManifestTarget.Language(key)
-        }
-        if (key == "_sets") {
-            return ManifestTarget.SetList
-        }
-        val konamiId = key.toIntOrNull()
-        if (konamiId != null) {
-            return ManifestTarget.KonamiId(konamiId)
-        }
-        if (key.contains('-') && !key.startsWith("-")) {
-            return ManifestTarget.SetFile(key)
-        }
-        return ManifestTarget.Other(key)
-    }
 
     /**
      * cardinfo.json is stale when it is not held, or when ygoprodeck's `checkDBVer.php` gives another `database_version` or another `last_update`
@@ -56,14 +46,14 @@ object UpdatePolicy {
     /**
      * Plan of one update run. Every step is independent: a failure to read the remote revision (remoteRevision null) does not cancel the
      * cardinfo check, which was the case in the Desktop's `updateCache`. localRevision 0 = first run: nothing to invalidate, what is absent is
-     * downloaded. manifestKeys = the names listed by each revision between local and remote (null = they could not be read: the revision is
-     * then not advanced, so the next run tries again). setCodes = the content of `_sets` (null = not read yet).
+     * downloaded. manifest = what the manifest of the held revision lists, which is everything changed since (`[S4-128]`; null = it could not be read: the
+     * revision is then not advanced, so the next run tries again). setCodes = the content of `_sets` (null = not read yet).
      */
     fun plan(
         cardInfoStale: Boolean,
         localRevision: Int,
         remoteRevision: Int?,
-        manifestKeys: Set<String>?,
+        manifest: ManifestChanges?,
         languages: Collection<String>,
         heldLanguages: Set<String>,
         setCodes: Collection<String>?,
@@ -80,18 +70,12 @@ object UpdatePolicy {
         if (remoteRevision != null) {
             if (localRevision == 0 || localRevision >= remoteRevision) {
                 newRevision = remoteRevision
-            } else if (manifestKeys != null) {
-                for (key in manifestKeys) {
-                    when (val target = classify(key, languages)) {
-                        is ManifestTarget.Language -> languagesToDownload.add(target.language)
-                        is ManifestTarget.SetList -> downloadSetList = true
-                        is ManifestTarget.SetFile -> if (target.setCode in heldSetFiles) {
-                            setFilesToDownload.add(target.setCode)
-                        }
-                        is ManifestTarget.KonamiId -> Unit
-                        is ManifestTarget.Other -> Unit
-                    }
+            } else if (manifest != null) {
+                languagesToDownload.addAll(manifest.languages.filter { it in languages })
+                if (manifest.setListChanged) {
+                    downloadSetList = true
                 }
+                setFilesToDownload.addAll(manifest.setCodes.filter { it in heldSetFiles })
                 newRevision = remoteRevision
             }
         }

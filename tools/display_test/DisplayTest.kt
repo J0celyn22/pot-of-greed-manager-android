@@ -5,6 +5,7 @@ import io.github.j0celyn22.potofgreedmanager.carddata.source.IndexCatalog
 import io.github.j0celyn22.potofgreedmanager.carddata.source.NameIndexReader
 import io.github.j0celyn22.potofgreedmanager.display.BoxHitTest
 import io.github.j0celyn22.potofgreedmanager.display.BoxMarks
+import io.github.j0celyn22.potofgreedmanager.display.CardPrice
 import io.github.j0celyn22.potofgreedmanager.display.CardSheet
 import io.github.j0celyn22.potofgreedmanager.display.DisplaySettings
 import io.github.j0celyn22.potofgreedmanager.display.IdentifiedCard
@@ -109,6 +110,24 @@ fun main(arguments: Array<String>) {
     val alternateSheet = ResultSheetBuilder.build(alternateSession, list, ValidationState.EMPTY, database, settings) as CardSheet
     check("alternate id: name found and artworks listed", alternateSheet.names.primary == "Dark Magician" && alternateSheet.artworkImageIds.size == 3)
 
+    // --- the Cardmarket price (`[S4-127]`) ---
+    val priceInfo = """{"data":[
+ {"id":1001,"name":"Priced Card","card_images":[{"id":1001}],"card_prices":[{"cardmarket_price":"0.35"}]},
+ {"id":1002,"name":"Unsold Card","card_images":[{"id":1002}],"card_prices":[{"cardmarket_price":"0.00"}]},
+ {"id":1003,"name":"Unpriced Card","card_images":[{"id":1003}]}]}"""
+    val priceDatabase = catalogOf(priceInfo, listOf("en"), emptyMap())
+    fun priceSheet(passcode: String, catalog: CardCatalog?): CardSheet {
+        val priceSession = ResultSession.onFrame(SessionState(), listOf(card(1, passcode, 300f, 200f)), null, 600, 400)
+        return ResultSheetBuilder.build(priceSession, null, ValidationState.EMPTY, catalog, settings) as CardSheet
+    }
+    val pricedSheet = priceSheet("1001", priceDatabase)
+    check("price: shown as written and not greyed", pricedSheet.price?.amount == "0.35" && pricedSheet.price?.isZero == false && pricedSheet.price?.text == "0.35€")
+    val unsoldSheet = priceSheet("1002", priceDatabase)
+    check("price: 0.00 (not sold on Cardmarket) is shown as 0 and greyed, not hidden", unsoldSheet.price?.amount == "0" && unsoldSheet.price?.isZero == true && unsoldSheet.price?.text == "0€")
+    check("price: a card without the fact, an unknown card and no catalog have no price", priceSheet("1003", priceDatabase).price == null && priceSheet("999", priceDatabase).price == null && priceSheet("1001", null).price == null)
+    check("price: 0.0 and 0 are zero, junk and negative values are no price", CardPrice.from("0.0")?.isZero == true && CardPrice.from("0")?.isZero == true && CardPrice.from("") == null && CardPrice.from(null) == null && CardPrice.from("n/a") == null && CardPrice.from("-1") == null && CardPrice.from(" 12.50 ")?.amount == "12.50")
+    check("price: the sheet of every kind carries it", priceSheet("1001", priceDatabase).kind == SheetKind.NO_LIST)
+
     // --- names ---
     val nothing = ResultSheetBuilder.build(SessionState(), list, ValidationState.EMPTY, database, settings)
     check("nothing yet", nothing === NothingYet)
@@ -145,7 +164,7 @@ fun main(arguments: Array<String>) {
     check("every line validated is done", sheet.kind == SheetKind.DONE && sheet.lines.size == 2 && sheet.selected == null)
     check("done card shows artwork 1", sheet.largeImageId == "46986414")
 
-    // --- the artwork on the table (`[S4-108]`): the matcher's guess, the user's tap, the lines that accept it ---
+    // --- the artwork on the table (`[S4-125]`): the matcher's guess, the user's tap, the lines that accept it ---
     val artworkBase = ResultSession.onFrame(SessionState(), listOf(card(7, "46986414", 300f, 200f)), null, 600, 400)
     fun artworkSheet(state: SessionState, validationState: ValidationState = ValidationState.EMPTY): CardSheet {
         return ResultSheetBuilder.build(state, list, validationState, database, settings) as CardSheet

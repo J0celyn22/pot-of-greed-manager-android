@@ -28,6 +28,10 @@ class IndexCatalog(private val index: CardIndex) : CardCatalog {
     override fun mainPasscode(code: String): String? {
         return index.passcodeForImageId(code)
     }
+
+    override fun cardmarketPrice(passcode: String): String? {
+        return index.cardmarketPrice(passcode)
+    }
 }
 
 /**

@@ -8,6 +8,7 @@ import io.github.j0celyn22.potofgreedmanager.carddata.source.HttpSource
 import io.github.j0celyn22.potofgreedmanager.carddata.source.HttpUrlConnectionSource
 import io.github.j0celyn22.potofgreedmanager.carddata.source.InMemoryCardStore
 import io.github.j0celyn22.potofgreedmanager.carddata.source.JoinKind
+import io.github.j0celyn22.potofgreedmanager.carddata.source.ManifestChanges
 import io.github.j0celyn22.potofgreedmanager.carddata.source.ManifestReader
 import io.github.j0celyn22.potofgreedmanager.carddata.source.RequestPacer
 import io.github.j0celyn22.potofgreedmanager.carddata.source.SqlCardStore
@@ -57,7 +58,7 @@ private const val RES = "https://db.ygoresources.com"
 
 private fun cardInfo(extraCard: String = ""): String {
     return """{"data":[
- {"id":46986414,"name":"Dark Magician","card_images":[{"id":46986414}],"card_sets":[{"set_code":"LOB-EN005"}],"misc_info":[{"konami_id":4000}]},
+ {"id":46986414,"name":"Dark Magician","card_images":[{"id":46986414}],"card_sets":[{"set_code":"LOB-EN005","set_rarity_code":"(UR)"}],"card_prices":[{"cardmarket_price":"0.35"}],"misc_info":[{"konami_id":4000}]},
  {"id":5000,"name":"Blue-Eyes White Dragon","card_images":[{"id":5000}],"misc_info":[{"konami_id":89}]},
  {"id":9100,"name":"Only By Print Code","card_images":[{"id":9100}],"card_sets":[{"set_code":"NEW-EN001"}]},
  {"id":9200,"name":"Online Only (TCG)","card_images":[{"id":9200}]}$extraCard
@@ -143,7 +144,7 @@ private fun scenarios(label: String, newStore: () -> CardStore) {
     // E. ygoresources manifest names a language and a set file
     run.fake.answers["$API/checkDBVer.php"] = Answer(200, "[{\"database_version\":\"2.0\",\"last_update\":\"2026-12-14 00:05:44\"}]")
     run.fake.answers["$RES/manifest/0"] = Answer(200, "{}", mapOf("x-cache-revision" to "6"))
-    run.fake.answers["$RES/manifest/5"] = Answer(200, """{"a":{"b":{"fr":{},"LOB-EN":{},"12345":{}}},"c":3}""")
+    run.fake.answers["$RES/manifest/5"] = Answer(200, """{"data":{"card":{"12345":1},"idx":{"card":{"name":{"fr":1}},"printcode":{"LOB-EN":1}}}}""")
     run.fake.answers["$RES/data/idx/card/name/fr"] = Answer(200, """{"Magicien Sombre":[4000],"Dragon Blanc":[89]}""")
     run.fake.answers["$RES/data/idx/printcode/LOB-EN"] = Answer(200, """{"005":4000,"006":4001}""")
     run.swaps.clear()
@@ -151,6 +152,28 @@ private fun scenarios(label: String, newStore: () -> CardStore) {
     val sixth = run.update()
     check("$label E: only the named files are downloaded again", run.fake.requests.sorted() == listOf("$API/checkDBVer.php", "$RES/manifest/0", "$RES/manifest/5", "$RES/data/idx/card/name/fr", "$RES/data/idx/printcode/LOB-EN").sorted() && run.swaps.size == 1 && store.meta("ygoresources_revision") == "6")
     check("$label E: the new name and print code are in the database", run.swaps.last().displayName("5000", "fr") == "Dragon Blanc" && store.loadPrintCodeTable().konamiIdFor("LOB-EN006") == 4001 && sixth.setFilesDownloaded == 1)
+
+    // E2. several revisions behind: one manifest request (the held revision), not one per revision (`[S4-128]`)
+    run.fake.answers["$RES/manifest/0"] = Answer(200, "{}", mapOf("x-cache-revision" to "9"))
+    run.fake.answers["$RES/manifest/6"] = Answer(200, """{"data":{"card":{"1":1}}}""")
+    run.fake.requests.clear()
+    run.update()
+    check("$label E2: three revisions behind -> one manifest request, the revision advances to 9", run.fake.requests.sorted() == listOf("$API/checkDBVer.php", "$RES/manifest/0", "$RES/manifest/6").sorted() && store.meta("ygoresources_revision") == "9")
+    store.setMeta("ygoresources_revision", "6")
+    run.fake.answers["$RES/manifest/0"] = Answer(200, "{}", mapOf("x-cache-revision" to "6"))
+
+    // E3. a store built before the price and the rarity codes were kept is rebuilt once from the held cardinfo.json, nothing downloaded
+    store.setMeta("facts_format", "1")
+    run.swaps.clear()
+    run.fake.requests.clear()
+    run.update()
+    check("$label E3: rebuilt from the held file without a cardinfo request", run.swaps.size == 1 && run.fake.requests.none { it.contains("cardinfo.php") } && store.meta("facts_format") == "2")
+    check("$label E3: the price and the rarity codes are in the store", store.facts("46986414")["cardmarket_price"] == "0.35" && store.facts("46986414")["rarity_codes"] == "(UR)")
+    check("$label E3: the index loaded from the store carries the price for the display", store.loadIndex()?.cardmarketPrice("46986414") == "0.35" && store.loadIndex()?.cardmarketPrice("1") == null)
+    run.swaps.clear()
+    run.fake.requests.clear()
+    run.update()
+    check("$label E3: not rebuilt again", run.swaps.isEmpty())
 
     // D. a damaged download never replaces the held file
     val held = run.files.cardInfo.readText()
@@ -246,10 +269,37 @@ private fun realHttp() {
     check("http: connection refused gives null", source.fetch("$base/ok", File(folder, "late.txt")).status == null)
 }
 
+/** The five real manifests kept in fixtures/manifests (fetched 19/12 and 20/12/2026): shape and the "one request is enough" rule (`[S4-128]`). */
+private fun realManifests() {
+    val folder = File("tools/carddata_test/fixtures/manifests")
+    if (!folder.isDirectory) {
+        println("(no real manifests: run from the repository root, tools/carddata_test/fixtures/manifests)")
+        return
+    }
+    fun load(revision: Int): ManifestChanges {
+        return File(folder, "$revision.json").bufferedReader(Charsets.UTF_8).use { ManifestReader.read(it) }
+    }
+    val old = load(33000)
+    check("real manifests: 33000 names the nine languages, the set list, 1,323 set files and 1,374 cards", old.languages == setOf("ae", "de", "en", "es", "fr", "it", "ja", "ko", "pt") && old.setListChanged && old.setCodes.size == 1323 && old.konamiIds.size == 1374)
+    check("real manifests: 32999 and 33000 are the same", load(32999).let { it.languages == old.languages && it.setCodes == old.setCodes && it.konamiIds == old.konamiIds })
+    val middle = load(33650)
+    val recent = load(33651)
+    check("real manifests: a later revision lists a subset of an earlier one (fetched the same day): 33651 in 33650 in 33000", recent.konamiIds.all { it in middle.konamiIds } && middle.konamiIds.all { it in old.konamiIds } && recent.setCodes.all { it in middle.setCodes } && middle.setCodes.all { it in old.setCodes })
+    val newest = load(33652)
+    check("real manifests: 33652 (fetched a day later) adds changes the earlier ones could not hold", newest.setCodes == setOf("VJMP-JP") && newest.languages == setOf("ja") && newest.konamiIds.any { it !in old.konamiIds })
+}
+
 fun main() {
     realHttp()
     // Manifest reader
-    check("manifest: third level names", ManifestReader.changedNames(StringReader("""{"a":{"b":{"fr":{},"LOB-EN":{"x":1}},"z":1},"c":2,"d":{"e":{}}}""")) == setOf("fr", "LOB-EN"))
+    val real33652 = ManifestReader.read(StringReader("""{"data":{"card":{"20528":1,"22564":1,"24189":1},"idx":{"card":{"all":1,"atk":1,"attribute":1,"cardType":1,"def":1,"level":1,"name":{"ja":1},"properties":1},"printcode":{"VJMP-JP":1},"qa":{"answer":{"en":1}}},"meta":{"index":{"qastatus":1},"recent":{"en":{"qa":1}}},"qa":{"24388":1}}}"""))
+    check("manifest: real 33652 (a language, a set file, three cards; qa and meta ignored)", real33652.languages == setOf("ja") && real33652.setCodes == setOf("VJMP-JP") && !real33652.setListChanged && real33652.konamiIds == setOf(20528, 22564, 24189))
+    val real33651 = ManifestReader.read(StringReader("""{"data":{"card":{"12353":1,"12462":1,"6552":1}}}"""))
+    check("manifest: only cards changed -> no language, no set", real33651.languages.isEmpty() && real33651.setCodes.isEmpty() && !real33651.setListChanged && real33651.konamiIds == setOf(12353, 12462, 6552))
+    check("manifest: _sets is the set list, not a set file; the value is not looked at (0 = a removed set, still named)", ManifestReader.read(StringReader("""{"data":{"idx":{"printcode":{"_sets":1,"LOB-EN":0,"SDY-EN":1},"card":{"name":{"fr":0,"de":1}}}}}""")).let { it.setListChanged && it.setCodes == setOf("LOB-EN", "SDY-EN") && it.languages == setOf("fr", "de") })
+    check("manifest: the earlier assumed shape (bare keys at the third level) names nothing", ManifestReader.read(StringReader("""{"a":{"b":{"fr":{},"LOB-EN":{"x":1}},"z":1},"c":2}""")).let { it.languages.isEmpty() && it.setCodes.isEmpty() && !it.setListChanged && it.konamiIds.isEmpty() })
+    check("manifest: not an object is refused", try { ManifestReader.read(StringReader("[1]")); false } catch (error: Exception) { true })
+    realManifests()
 
     scenarios("memory", { InMemoryCardStore() })
     try {
