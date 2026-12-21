@@ -110,8 +110,8 @@ Rule: artwork N = `card_images[N - 1]` of S1 (1-based), image id = `card_images[
 The Desktop file that carries the number is the compact file: `code,*N`.
 
 - Parity holds **by construction** when both apps read the same cardinfo: the Desktop sets `artNumber = j + 1` for the j-th `card_images` entry (`Database.createAllCardsList`),
-  the phone uses the same index. What can break it is **drift** (two downloads of different dates, below), not the rule. `tools/artwork_dump/ArtworkDump.java` (needs the
-  Desktop classpath: run it from IntelliJ as `src/test/java/tools/ArtworkDump.java`, not with `java File.java`) is therefore **optional**; with its `ArtworkOrder.csv`, `tools/carddata_test` compares both orders.
+  the phone uses the same index. What can break it is **drift** (two downloads of different dates, below), not the rule. `ArtworkDump.java` (it lives in the Desktop repository, `src/test/java/tools/ArtworkDump.java`, because it needs the
+  Desktop classpath: run it from IntelliJ, not with `java File.java`) is therefore **optional**; with its `ArtworkOrder.csv`, `tools/carddata_test` compares both orders.
   Fallback of `[S4-78]` if a difference is ever found: name the artwork by its image id (a format change to decide together then).
 - Drift between the two downloads (section 8): the compact file carries no database date today. **Request to the Desktop `[CONFIRM]`:** a comment line
   `#card data 2026-12-12` (the date of the S1 file used) after the format line; readers ignore unknown `#` lines, so it breaks nothing. The phone then
@@ -315,6 +315,6 @@ version 2 stays a decision for when a field really needs a column. The facts are
 ## 15. Price on the sheet (`[S4-129]`, 21/12/2026)
 
 - The Cardmarket price of an identified card is shown in the header of the sheet, under the names: `Cardmarket 0.35€`. The amount is written as the store has it (`cardmarket_price`, two decimals from ygoprodeck, a dot).
-- A price of 0 (`0.00`, `0.0`, `0`) means the card is not sold on Cardmarket at the moment. It is **never hidden**: it shows `0€` with the `0` greyed (522 cards of the file of 13/12). A card with no `cardmarket_price` fact (a store not yet rebuilt, an unknown card, no catalog) and a value that is not a number or is negative show no price line.
+- A price of 0 (`0.00`, `0.0`, `0`) means the card is not sold on Cardmarket at the moment. It is **never hidden**: it shows `0€` entirely greyed, the `0` and the `€` (522 cards of the file of 13/12). A card with no `cardmarket_price` fact (a store not yet rebuilt, an unknown card, no catalog) and a value that is not a number or is negative show no price line.
 - Source: the store only, nothing downloaded and no query while scanning. `CardIndex` holds one string per card (`cardmarketPrice`, about 15,000 short strings), filled by the builder after an update and by `SqlCardStore.loadIndex` (one query on `card_fact` for the key `cardmarket_price`, no schema change). `CardCatalog.cardmarketPrice` gives it to the display; `CardPrice.from` (pure Kotlin, `display/CardPrice.kt`) decides what is shown; `CardSheet.price` carries it for every kind of sheet.
 - Not done on purpose: a price per edition or rarity (the store has the card's price only), another currency, a decimal comma, the date of the price. Tests: `tools/display_test` (5 checks), `CardDataUpdaterTest` (the loaded index carries the price).

@@ -20,4 +20,4 @@ as new changes may come. Items are ordered by value. The code written for the ph
 12. **Compact OuicheList.** (a) Add a comment line `#card data <date>` after the format line (readers ignore unknown `#` lines): lets the phone warn when the artwork numbers may differ. (b) When a card has a pass code the print code (edition) is not written: decide if the compact file may carry it.
     (c) The real file contains a line `20xnull` (20 copies of a card whose code was the text `null`): the save defect `[S4-63]`.
 13. **Retire the mobile JSON export** (`[S4-81]`) once you confirm the phone reads the compact file.
-14. Optional: `tools/artwork_dump/ArtworkDump.java` (artwork order is `card_images` order by construction; it only matters if the two apps read different cardinfo versions).
+14. Optional: `ArtworkDump.java` (now in the Desktop repository, `src/test/java/tools/`; artwork order is `card_images` order by construction; it only matters if the two apps read different cardinfo versions).

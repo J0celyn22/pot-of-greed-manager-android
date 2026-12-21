@@ -177,11 +177,11 @@ private fun SheetHeader(sheet: CardSheet) {
             }
             val price = sheet.price
             if (price != null) {
-                // `[S4-127]`: a price of 0 (not sold on Cardmarket now) is shown, with the 0 greyed.
+                // `[S4-127]`: a price of 0 (not sold on Cardmarket now) is shown, the 0 and the € both greyed.
                 Row {
                     Text("Cardmarket ", color = DIMMED_TEXT, fontSize = 12.sp)
                     Text(price.amount, color = if (price.isZero) DIMMED_TEXT else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    Text(CardPrice.CURRENCY, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(CardPrice.CURRENCY, color = if (price.isZero) DIMMED_TEXT else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
             if (sheet.stale) {
