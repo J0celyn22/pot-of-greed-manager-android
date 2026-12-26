@@ -110,7 +110,7 @@ fun main(arguments: Array<String>) {
     val alternateSheet = ResultSheetBuilder.build(alternateSession, list, ValidationState.EMPTY, database, settings) as CardSheet
     check("alternate id: name found and artworks listed", alternateSheet.names.primary == "Dark Magician" && alternateSheet.artworkImageIds.size == 3)
 
-    // --- the Cardmarket price (`[S4-134]`) ---
+    // --- the Cardmarket price (`[S4-M134]`) ---
     val priceInfo = """{"data":[
  {"id":1001,"name":"Priced Card","card_images":[{"id":1001}],"card_prices":[{"cardmarket_price":"0.35"}]},
  {"id":1002,"name":"Unsold Card","card_images":[{"id":1002}],"card_prices":[{"cardmarket_price":"0.00"}]},
@@ -164,7 +164,7 @@ fun main(arguments: Array<String>) {
     check("every line validated is done", sheet.kind == SheetKind.DONE && sheet.lines.size == 2 && sheet.selected == null)
     check("done card shows artwork 1", sheet.largeImageId == "46986414")
 
-    // --- the artwork on the table (`[S4-132]`): the matcher's guess, the user's tap, the lines that accept it ---
+    // --- the artwork on the table (`[S4-M132]`): the matcher's guess, the user's tap, the lines that accept it ---
     val artworkBase = ResultSession.onFrame(SessionState(), listOf(card(7, "46986414", 300f, 200f)), null, 600, 400)
     fun artworkSheet(state: SessionState, validationState: ValidationState = ValidationState.EMPTY): CardSheet {
         return ResultSheetBuilder.build(state, list, validationState, database, settings) as CardSheet

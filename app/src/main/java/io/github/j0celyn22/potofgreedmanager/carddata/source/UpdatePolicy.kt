@@ -1,7 +1,7 @@
 package io.github.j0celyn22.potofgreedmanager.carddata.source
 
 /**
- * What one ygoresources manifest says changed since its revision (`[S4-135]`). The real shape is
+ * What one ygoresources manifest says changed since its revision (`[S4-M135]`). The real shape is
  * `{"data":{"card":{"<konami id>":1},"idx":{"card":{"name":{"<language>":1}},"printcode":{"_sets":1,"<set code>":1}},"meta":{},"qa":{}}}`;
  * only the paths below are used, the rest is skipped.
  */
@@ -46,7 +46,7 @@ object UpdatePolicy {
     /**
      * Plan of one update run. Every step is independent: a failure to read the remote revision (remoteRevision null) does not cancel the
      * cardinfo check, which was the case in the Desktop's `updateCache`. localRevision 0 = first run: nothing to invalidate, what is absent is
-     * downloaded. manifest = what the manifest of the held revision lists, which is everything changed since (`[S4-135]`; null = it could not be read: the
+     * downloaded. manifest = what the manifest of the held revision lists, which is everything changed since (`[S4-M135]`; null = it could not be read: the
      * revision is then not advanced, so the next run tries again). setCodes = the content of `_sets` (null = not read yet).
      */
     fun plan(

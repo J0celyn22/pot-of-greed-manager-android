@@ -7,7 +7,7 @@ import io.github.j0celyn22.potofgreedmanager.carddata.ImageSize
 import io.github.j0celyn22.potofgreedmanager.pipeline.RgbImage
 
 /**
- * The Android side of the artwork matcher (docs/spec/mobile-display.md, section 6, `[S4-132]`): reads the images of a card's artworks that are already on the
+ * The Android side of the artwork matcher (docs/spec/mobile-display.md, section 6, `[S4-M132]`): reads the images of a card's artworks that are already on the
  * phone and decodes them for ArtworkMatcher. It never downloads anything. Blocking: call it off the main thread.
  */
 class ArtworkGuesser(private val images: CardImageSource) {
