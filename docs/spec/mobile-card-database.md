@@ -1,6 +1,6 @@
 # Mobile card database (built on the phone from the downloaded sources)
 
-Status: DRAFT 7, 21/12/2026 (`[S4-127]`: the price and the rarity codes are kept as facts, same keys as the Desktop, schema 1 unchanged, field inventory in section 14; `[S4-128]`: the manifest is read in its real shape and ONE request per update is enough, section 8; the Mobile decisions `[S4-107]` to `[S4-109]` of the previous conversation were renumbered `[S4-124]` to `[S4-126]` because the Desktop conversation had taken those numbers). DRAFT 6, 16/12/2026 (decision numbers `[S4-93]` to `[S4-95]` added; the Desktop's version of this design is `docs/spec/card-database.md`). DRAFT 5, 13/12/2026 (validated on the owner's phone: first-download question, build of about 5 minutes with the screen off, names in two languages and images; user data 2.15 GB of which a leftover old pack is suspected, see section 5). DRAFT 4, 12/12/2026 (DRAFT 3 plus the first real run, the owner's correction about `misc=yes`, files kept until invalidated, and the facts of a complete database; DRAFT 3 = DRAFT 2 plus the owner's answers of the second 12/12 round: the database is **complete from the first build** (no lazy repair), `checkDBVer.php` gives the cardinfo version, a downloaded cardinfo is used at once, and a SQLite store is proposed in section 13). Written by the Mobile conversation from the Desktop code in `master` (`addresses.json`,
+Status: DRAFT 8, 26/12/2026 (`[S4-144]`: English names from cardinfo, empty rarity codes ignored; `[S4-147]`: manual print code files, section 3). DRAFT 7, 21/12/2026 (`[S4-127]`: the price and the rarity codes are kept as facts, same keys as the Desktop, schema 1 unchanged, field inventory in section 14; `[S4-128]`: the manifest is read in its real shape and ONE request per update is enough, section 8; the Mobile decisions `[S4-107]` to `[S4-109]` of the previous conversation were renumbered `[S4-124]` to `[S4-126]` because the Desktop conversation had taken those numbers). DRAFT 6, 16/12/2026 (decision numbers `[S4-93]` to `[S4-95]` added; the Desktop's version of this design is `docs/spec/card-database.md`). DRAFT 5, 13/12/2026 (validated on the owner's phone: first-download question, build of about 5 minutes with the screen off, names in two languages and images; user data 2.15 GB of which a leftover old pack is suspected, see section 5). DRAFT 4, 12/12/2026 (DRAFT 3 plus the first real run, the owner's correction about `misc=yes`, files kept until invalidated, and the facts of a complete database; DRAFT 3 = DRAFT 2 plus the owner's answers of the second 12/12 round: the database is **complete from the first build** (no lazy repair), `checkDBVer.php` gives the cardinfo version, a downloaded cardinfo is used at once, and a SQLite store is proposed in section 13). Written by the Mobile conversation from the Desktop code in `master` (`addresses.json`,
 `DataBaseUpdate`, `FileFetcher`, `CardDatabaseManager`, `KonamiIdToNames`, `PrintCodeToKonamiId`, `Database.createAllCardsList`,
 `CardFactory`). Replaces the card pack of `mobile-display.md` DRAFT 4 (`[S4-77]`). Nothing here was run on a phone.
 Marks: `[VERIFY]` = a fact about an online source that the author could not fetch from his environment (the owner can check it
@@ -103,6 +103,17 @@ The two "other ids" lists of the Desktop (`CardDatabaseManager`): `passCodeToOth
 that the completion loop then asks the network for, so the Desktop pays one request per non-first Konami ID for something it already has. The phone's `BuiltCard.konamiIds` is that list, and it is used.
 
 Not decided here (Desktop): whether the Desktop also uses points 1 to 4 (it would remove its network completion at start-up).
+
+**Names and rarity codes (`[S4-144]`, owner, 25/12/2026).** The English name of a card is the one of cardinfo; the English name index is used
+only when cardinfo gives none. Empty rarity codes are ignored. A store already on the phone is rebuilt once from the held `cardinfo.json`
+(meta `facts_format` = 3), with no download of it.
+
+**Manual print code files (`[S4-147]`, owner, 26/12/2026).** The phone uses the files of `J0celyn22/pot-of-greed-manager-printcodes` (format and
+rules: `card-database.md`, Desktop repo, `[S4-133]` to `[S4-137]`). They win over the set files; `null` is ignored; an unreadable file is skipped.
+When the phone holds none (`files/carddata/printcode_manual/`), an update run downloads the repository as one ZIP, under the network rule of
+section 8, and rebuilds the index. There is no version or manifest check: held files are not downloaded again (possible later).
+A print code that names several cards gives the first one that reaches a card `[CONFIRM]`; choosing between them on the phone is not built.
+The values are read from the files and are not written to the store (schema unchanged).
 
 ## 4. Artwork order (parity with the Desktop)
 

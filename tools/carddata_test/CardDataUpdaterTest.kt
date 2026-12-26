@@ -29,7 +29,20 @@ private fun check(name: String, condition: Boolean) {
     }
 }
 
-private class Answer(val status: Int, val body: String = "", val headers: Map<String, String> = emptyMap())
+private class Answer(val status: Int, val body: String = "", val headers: Map<String, String> = emptyMap(), val bytes: ByteArray? = null)
+
+private const val PRINT_CODES_URL = "https://codeload.github.com/J0celyn22/pot-of-greed-manager-printcodes/zip/HEAD"
+
+private fun printCodesZip(): ByteArray {
+    val output = java.io.ByteArrayOutputStream()
+    java.util.zip.ZipOutputStream(output).use { zip ->
+        for ((name, text) in listOf("repo-HEAD/NEW-EN.json" to "{\"NEW-EN095\":4000}", "repo-HEAD/README.md" to "x")) {
+            zip.putNextEntry(java.util.zip.ZipEntry(name))
+            zip.write(text.toByteArray())
+        }
+    }
+    return output.toByteArray()
+}
 
 /** A fake network: url -> answer. Everything asked is recorded. */
 private class FakeServer : HttpSource {
@@ -41,7 +54,7 @@ private class FakeServer : HttpSource {
         val answer = answers[url] ?: Answer(404)
         if (answer.status in 200..299) {
             destination.parentFile.mkdirs()
-            destination.writeText(answer.body, Charsets.UTF_8)
+            destination.writeBytes(answer.bytes ?: answer.body.toByteArray(Charsets.UTF_8))
         } else {
             destination.delete()
         }
@@ -67,6 +80,7 @@ private fun cardInfo(extraCard: String = ""): String {
 
 private fun server(version: String, revision: Int, cardInfoBody: String = cardInfo()): FakeServer {
     val fake = FakeServer()
+    fake.answers[PRINT_CODES_URL] = Answer(200, bytes = printCodesZip())
     fake.answers["$API/checkDBVer.php"] = Answer(200, "[{\"database_version\":\"$version\",\"last_update\":\"2026-12-13 00:05:44\"}]")
     fake.answers["$API/cardinfo.php?misc=yes"] = Answer(200, cardInfoBody)
     fake.answers["$API/cardinfo.php?misc=yes&format=genesys"] = Answer(200, """{"data":[{"id":46986414,"name":"Dark Magician","card_images":[{"id":46986414}],"misc_info":[{"genesys_points":7}]}]}""")
@@ -119,14 +133,24 @@ private fun scenarios(label: String, newStore: () -> CardStore) {
     // A. first run
     val first = run.update()
     check("$label A: cardinfo downloaded, index built", first.cardInfoDownloaded && first.indexBuilt && run.swaps.size == 2)
-    check("$label A: requests (1 version, 1 cardinfo, 2 overlays, 1 manifest, 8 names, 1 set list, 3 sets, 2 Konami)", run.lastRequests == 19)
-    check("$label A: every request went through the pacer (19 requests in at least 1.8 s of virtual time)", run.virtualTime >= 1800)
+    check("$label A: requests (1 version, 1 cardinfo, 2 overlays, 1 manifest, 8 names, 1 set list, 3 sets, 2 Konami, 1 manual print codes)", run.lastRequests == 20)
+    check("$label A: every request went through the pacer (20 requests in at least 1.8 s of virtual time)", run.virtualTime >= 1800)
     val index = run.swaps.last()
     check("$label A: field join, print code join, network answer join", index.card("46986414")!!.joinKind == JoinKind.KONAMI_FIELD && index.card("9100")!!.joinKind == JoinKind.PRINT_CODE && index.card("9200")!!.joinKind == JoinKind.KONAMI_REQUEST)
     check("$label A: names and facts", index.displayName("46986414", "fr") == "Magicien Sombre" && store.facts("46986414")["misc_info.genesys_points"] == "7")
     check("$label A: stored state", store.meta("cardinfo_version") == "1.0" && store.meta("ygoresources_revision") == "5" && store.heldSetCodes().size == 3 && store.konamiAnswers() == mapOf(7777 to "9200") && store.loadNegatives().containsKey("8888"))
     check("$label A: the stored index loads without the network", store.loadIndex()!!.cardCount == 4)
     check("$label A: nothing left in the temporary folder", File(folder, "tmp").listFiles()?.isEmpty() != false)
+
+    check("$label A: manual print codes installed, JSON only", run.files.manualPrintCodes.list()!!.toList() == listOf("NEW-EN.json"))
+    run.files.manualPrintCodes.deleteRecursively()
+    run.fake.answers[PRINT_CODES_URL] = Answer(503)
+    val failed = run.update()
+    check("$label A2: a failed download is noted and changes nothing", !failed.indexBuilt && failed.notes.any { it.startsWith("manual print codes") } && !run.files.manualPrintCodes.exists())
+    run.fake.answers[PRINT_CODES_URL] = Answer(200, bytes = printCodesZip())
+    run.swaps.clear()
+    val restored = run.update()
+    check("$label A3: absent files are downloaded again and the index is rebuilt", restored.indexBuilt && run.swaps.size == 1)
 
     // B. nothing changed
     run.swaps.clear()
@@ -167,7 +191,7 @@ private fun scenarios(label: String, newStore: () -> CardStore) {
     run.swaps.clear()
     run.fake.requests.clear()
     run.update()
-    check("$label E3: rebuilt from the held file without a cardinfo request", run.swaps.size == 1 && run.fake.requests.none { it.contains("cardinfo.php") } && store.meta("facts_format") == "2")
+    check("$label E3: rebuilt from the held file without a cardinfo request", run.swaps.size == 1 && run.fake.requests.none { it.contains("cardinfo.php") } && store.meta("facts_format") == "3")
     check("$label E3: the price and the rarity codes are in the store", store.facts("46986414")["cardmarket_price"] == "0.35" && store.facts("46986414")["rarity_codes"] == "(UR)")
     check("$label E3: the index loaded from the store carries the price for the display", store.loadIndex()?.cardmarketPrice("46986414") == "0.35" && store.loadIndex()?.cardmarketPrice("1") == null)
     run.swaps.clear()

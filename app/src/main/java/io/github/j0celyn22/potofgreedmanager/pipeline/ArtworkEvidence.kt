@@ -3,7 +3,7 @@ package io.github.j0celyn22.potofgreedmanager.pipeline
 /**
  * The artwork matcher's evidence for one card on the table, built from several crops of it (one crop is often misled by glare or a blur). Each attempt adds the
  * scores of one crop; the guess is made from the average. The card is looked at again until the evidence is "sure" or MAX_ATTEMPTS crops were used, so the battery
- * is only spent while the answer is still uncertain (`[S4-125]`). Pure Kotlin.
+ * is only spent while the answer is still uncertain (`[S4-132]`). Pure Kotlin.
  */
 class ArtworkEvidence(private val artworkCount: Int) {
     private val sums = FloatArray(artworkCount)

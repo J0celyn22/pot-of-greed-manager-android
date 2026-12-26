@@ -139,7 +139,7 @@ class ScannerController(private val context: Context) {
     private var cancelRequested = false
     private val validationSaveExecutor = Executors.newSingleThreadExecutor()
 
-    /** The artwork matcher runs here, once per identified track of a card with several artworks (`[S4-125]`), never on the analysis thread. */
+    /** The artwork matcher runs here, once per identified track of a card with several artworks (`[S4-132]`), never on the analysis thread. */
     private val artworkExecutor = Executors.newSingleThreadExecutor()
     private val cropSaver = CropSaver(File(context.getExternalFilesDir(null), "crops"))
 

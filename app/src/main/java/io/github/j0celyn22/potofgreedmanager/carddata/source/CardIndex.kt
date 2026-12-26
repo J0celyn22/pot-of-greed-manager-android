@@ -231,10 +231,9 @@ object CardIndexBuilder {
             val names = arrayOfNulls<String>(languages.size)
             for ((languageIndex, language) in languages.withIndex()) {
                 val reverse = reverseNames[language] ?: emptyMap()
-                names[languageIndex] = claimed.firstNotNullOfOrNull { reverse[it] }
-                if (names[languageIndex] == null && language == "en") {
-                    names[languageIndex] = sourceCard.name
-                }
+                val indexedName = claimed.firstNotNullOfOrNull { reverse[it] }
+                // English comes from the card file (`[S4-144]`): the name index can list several names for one Konami ID.
+                names[languageIndex] = if (language == "en") sourceCard.name.ifBlank { indexedName } else indexedName
             }
             for (imageId in sourceCard.imageIds) {
                 passcodeByImageId.putIfAbsent(imageId.trim().trimStart('0'), sourceCard.passcode)

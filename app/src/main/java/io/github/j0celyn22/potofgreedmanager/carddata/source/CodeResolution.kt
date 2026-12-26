@@ -23,6 +23,7 @@ class SetCodeSplitter(setCodes: Collection<String>) {
  */
 class PrintCodeTable {
     private val sets = HashMap<String, Map<String, Int>>()
+    private val manualCodes = HashMap<String, List<Int>>()
     private var splitter: SetCodeSplitter? = null
 
     val setCount: Int
@@ -40,7 +41,22 @@ class PrintCodeTable {
         splitter = null
     }
 
+    /** A code filled in by hand: it replaces whatever the set file says for this print code. */
+    fun addManual(printCode: String, konamiIds: List<Int>) {
+        manualCodes[printCode.trim().uppercase()] = konamiIds
+    }
+
+    /** Every card under the print code: the manual list, else the one of the set file. */
+    fun konamiIdsFor(printCode: String): List<Int> {
+        return manualCodes[printCode.trim().uppercase()] ?: listOfNotNull(setFileKonamiIdFor(printCode))
+    }
+
+    /** The first card of the print code, for the places where one card is expected. */
     fun konamiIdFor(printCode: String): Int? {
+        return konamiIdsFor(printCode).firstOrNull()
+    }
+
+    private fun setFileKonamiIdFor(printCode: String): Int? {
         val currentSplitter = splitter ?: SetCodeSplitter(sets.keys).also { splitter = it }
         val (setCode, suffix) = currentSplitter.split(printCode) ?: return null
         return sets[setCode]?.get(suffix)
@@ -78,7 +94,8 @@ class IndexCodeResolver(
         if (code.isNotEmpty() && code.all { it in '0'..'9' }) {
             return index.passcodeForImageId(code)
         }
-        val konamiId = table.konamiIdFor(code) ?: return null
-        return index.passcodeForKonamiId(konamiId) ?: konamiFallback?.invoke(konamiId)
+        val konamiIds = table.konamiIdsFor(code)
+        return konamiIds.firstNotNullOfOrNull { index.passcodeForKonamiId(it) }
+            ?: konamiIds.firstOrNull()?.let { konamiFallback?.invoke(it) }
     }
 }

@@ -25,6 +25,7 @@ import io.github.j0celyn22.potofgreedmanager.carddata.source.PrintCodeTable
 import io.github.j0celyn22.potofgreedmanager.carddata.source.RequestPacer
 import io.github.j0celyn22.potofgreedmanager.carddata.source.SetCodeSplitter
 import io.github.j0celyn22.potofgreedmanager.carddata.source.SetFileReader
+import io.github.j0celyn22.potofgreedmanager.carddata.source.ManualPrintCodes
 import io.github.j0celyn22.potofgreedmanager.carddata.source.UpdatePolicy
 import io.github.j0celyn22.potofgreedmanager.wanted.CompactListConverter
 import io.github.j0celyn22.potofgreedmanager.wanted.CompactListParser
@@ -133,7 +134,7 @@ fun main(arguments: Array<String>) {
     val priced = CardInfoReader.read(StringReader("{\"data\":[{\"id\":1,\"name\":\"A\",\"card_images\":[{\"id\":1}],\"card_sets\":[{\"set_code\":\"X-EN001\",\"set_rarity_code\":\"(UR)\"},{\"set_code\":\"X-EN002\",\"set_rarity_code\":\"(C)\"},{\"set_code\":\"X-EN003\",\"set_rarity_code\":\"(UR)\"},{\"set_code\":\"X-EN004\",\"set_rarity_code\":\"\"}],\"card_prices\":[{\"cardmarket_price\":\"0.35\",\"tcgplayer_price\":\"1\"},{\"cardmarket_price\":\"9.99\"}]},{\"id\":2,\"name\":\"B\",\"card_images\":[{\"id\":2}],\"card_prices\":[{\"tcgplayer_price\":\"1\"}]},{\"id\":3,\"name\":\"C\",\"card_images\":[{\"id\":3}],\"card_prices\":[{\"cardmarket_price\":\"0.00\"}]},{\"id\":4,\"name\":\"D\",\"card_images\":[{\"id\":4}]}]}"))
     check("source: Cardmarket price of the first entry only, the other prices dropped", priced.cards[0].facts[FactKeys.CARDMARKET_PRICE] == "0.35" && priced.cards[0].facts.keys.none { it.contains("tcgplayer") })
     check("source: price 0.0 when the entry has none, 0.00 kept as written, no key without card_prices", priced.cards[1].facts[FactKeys.CARDMARKET_PRICE] == "0.0" && priced.cards[2].facts[FactKeys.CARDMARKET_PRICE] == "0.00" && !priced.cards[3].facts.containsKey(FactKeys.CARDMARKET_PRICE))
-    check("source: rarity_codes distinct, in file order, joined by |, an empty code kept (as the Desktop)", priced.cards[0].facts[FactKeys.RARITY_CODES] == "(UR)|(C)|" && !priced.cards[1].facts.containsKey(FactKeys.RARITY_CODES))
+    check("source: rarity_codes distinct, in file order, joined by |, an empty code ignored ([S4-144])", priced.cards[0].facts[FactKeys.RARITY_CODES] == "(UR)|(C)" && !priced.cards[1].facts.containsKey(FactKeys.RARITY_CODES))
     check("source: key names are the Desktop's", FactKeys.RARITY_CODES == "rarity_codes" && FactKeys.CARDMARKET_PRICE == "cardmarket_price")
     check("source: facts off -> no price and no rarity facts", CardInfoReader.read(StringReader("{\"data\":[{\"id\":1,\"name\":\"A\",\"card_images\":[{\"id\":1}],\"card_sets\":[{\"set_rarity_code\":\"(UR)\"}],\"card_prices\":[{\"cardmarket_price\":\"1\"}]}]}"), keepFacts = false).cards[0].let { it.facts.isEmpty() && it.rarityCodes == listOf("(UR)") })
     val baseCard = CardInfoReader.read(StringReader("{\"data\":[{\"id\":1,\"name\":\"A\",\"card_images\":[{\"id\":1}],\"card_sets\":[{\"set_rarity_code\":\"(C)\"}],\"card_prices\":[{\"cardmarket_price\":\"1.0\"}]}]}"))
@@ -205,6 +206,24 @@ fun main(arguments: Array<String>) {
         resolver,
     )
     check("resolve: converter with the real resolver", converted.entries.map { it.passcode } == listOf("46986414", "6000") && converted.unresolved.size == 2)
+    val namedSource = CardInfoReader.read(StringReader("{\"data\":[{\"id\":1,\"name\":\"Case of K9\",\"card_images\":[{\"id\":1}],\"misc_info\":[{\"konami_id\":11}]}]}"))
+    val namedIndex = CardIndexBuilder.build(namedSource, mapOf("en" to mapOf("Other Name" to listOf(11)), "fr" to mapOf("Nom" to listOf(11))), listOf("en", "fr")).index
+    check("builder: the English name is the card file's, not the index's", namedIndex.displayName("1", "en") == "Case of K9")
+    check("builder: other languages still come from their index", namedIndex.displayName("1", "fr") == "Nom")
+
+    val manualFolder = java.nio.file.Files.createTempDirectory("printcode_manual").toFile()
+    File(manualFolder, "DL1.json").writeText("{\"DL1-001\":[5,4],\"DL1-002\":null,\"LOB-EN001\":9}")
+    File(manualFolder, "BAD.json").writeText("{")
+    val manualTable = PrintCodeTable()
+    manualTable.addSet("LOB-EN", mapOf("001" to 1, "002" to 2))
+    val problems = ArrayList<String>()
+    ManualPrintCodes.addTo(manualTable, manualFolder) { problems.add(it) }
+    check("manual: a list names several cards", manualTable.konamiIdsFor("dl1-001") == listOf(5, 4) && manualTable.konamiIdFor("DL1-001") == 5)
+    check("manual: null is ignored", manualTable.konamiIdsFor("DL1-002").isEmpty())
+    check("manual: wins over the set file, the rest of the set stays", manualTable.konamiIdFor("LOB-EN001") == 9 && manualTable.konamiIdFor("LOB-EN002") == 2)
+    check("manual: an unreadable file is reported and skipped", problems.size == 1)
+    manualFolder.deleteRecursively()
+
     check("set file reader", SetFileReader.read(StringReader("{\"001\":12,\"002\":13}")) == mapOf("001" to 12, "002" to 13))
     check("set list reader", SetFileReader.readSetList(StringReader("[\"LOB-EN\", \"LOB-FR\",\"LOB-EN\"]")) == listOf("LOB-EN", "LOB-FR"))
 

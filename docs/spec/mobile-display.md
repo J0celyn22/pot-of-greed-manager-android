@@ -1,6 +1,6 @@
 # Mobile display (result sheet and card data)
 
-Status: DRAFT 13, 20/12/2026 (`[S4-124]`: a scanned label code is resolved to the card's main pass code; `[S4-125]`: artwork correspondence specified, section 6, to be proven before it is built). DRAFT 12, 19/12/2026 (decision numbers moved to `[S4-102]`–`[S4-106]`: the Desktop conversation had used `[S4-96]`–`[S4-101]`). DRAFT 11, 19/12/2026 (`[S4-106]`: retries reuse the card positions). DRAFT 10 (`[S4-105]`: several cards classified per detector run). DRAFT 9 (`[S4-104]`: no Live/Scan button, no Single/Binder button). DRAFT 8, 17/12/2026 (DRAFT 7 aligned on the saved-file grammar of `ouichelist.md` and on the Desktop code; `[S4-102]`, the detailed file is read: sections 1, 2 and 5). DRAFT 7, 16/12/2026 (DRAFT 6 plus: decisions `[S4-91]` to `[S4-95]`, the compact format 3 of the Desktop `[S4-90]`, the detailed file as next work, section 5.3). DRAFT 6, 13/12/2026: the new card data validated on the owner's phone, first-download question, build, names in two languages, images. Decisions of the design discussion (roadmap 06/12/2026, V1 Android app), revised for the owner's decisions of
+Status: DRAFT 14, 21/12/2026 (proposal for filters, section 8, not confirmed, nothing built; the decisions of DRAFT 13 are renumbered `[S4-131]` and `[S4-132]`, `[S4-133]` for the card swap, because the Desktop had taken 124 to 126). DRAFT 13, 20/12/2026 (`[S4-131]`: a scanned label code is resolved to the card's main pass code; `[S4-132]`: artwork correspondence specified, section 6, to be proven before it is built). DRAFT 12, 19/12/2026 (decision numbers moved to `[S4-102]`–`[S4-106]`: the Desktop conversation had used `[S4-96]`–`[S4-101]`). DRAFT 11, 19/12/2026 (`[S4-106]`: retries reuse the card positions). DRAFT 10 (`[S4-105]`: several cards classified per detector run). DRAFT 9 (`[S4-104]`: no Live/Scan button, no Single/Binder button). DRAFT 8, 17/12/2026 (DRAFT 7 aligned on the saved-file grammar of `ouichelist.md` and on the Desktop code; `[S4-102]`, the detailed file is read: sections 1, 2 and 5). DRAFT 7, 16/12/2026 (DRAFT 6 plus: decisions `[S4-91]` to `[S4-95]`, the compact format 3 of the Desktop `[S4-90]`, the detailed file as next work, section 5.3). DRAFT 6, 13/12/2026: the new card data validated on the owner's phone, first-download question, build, names in two languages, images. Decisions of the design discussion (roadmap 06/12/2026, V1 Android app), revised for the owner's decisions of
 11-12/12/2026: **no card pack from the Desktop** (`[S4-77]`), the phone builds its own card database, and it reads the **compact OuicheList**
 `OuicheListCompact.txt` (`[S4-81]`). Version 4 of the app (`display_delivery_4_cumulative`) was built and run by the owner on the Redmi Note 13 Pro+
 **without a card pack**: the sheet, marks, arrows and Settings work, small interface tweaks are expected. Everything involving card images
@@ -142,9 +142,9 @@ Requirements of the display on that database:
 
 - **Origin and owned copies in V1**: dropped (see 5.1), to confirm with the owner.
 - **Edition in the compact file: decided `[S4-91]`** (optional fourth field, only when a specific edition is required); until the Desktop writes it, no edition is shown.
-- **Which artwork is on the table** (`[S4-125]`, built, thresholds provisional). The classifier cannot tell artworks apart (`label_check.py`, 05/12/2026:
+- **Which artwork is on the table** (`[S4-132]`, built, thresholds provisional). The classifier cannot tell artworks apart (`label_check.py`, 05/12/2026:
   13,968 labels, 13,961 distinct pass codes; one label per card). Only 125 of 14,735 cards have several artworks (172 extra images). A label code is resolved to the
-  main pass code first (`[S4-124]`).
+  main pass code first (`[S4-131]`).
   - **When it runs**: from the moment a track's identification is accepted, for every card that has two or more artworks and whose artwork images are all on
     the phone (small size, else full size). Never downloads; a card whose images are not all held yet is looked at again on a later frame.
     A new track (the same card put down again) is identified again: no memory of an earlier guess or tap.
@@ -192,3 +192,28 @@ Requirements of the display on that database:
 - Removed (delivery 12): the whole pack code (`CardPackStore`, `CardDatabase` and its parser, `ZipCardPack`, `PackCompatibility`, the `card_data_version` check). `DisplayTest` now builds its card data like the phone does (53 checks, no pack file, own sample list `tools/display_test/display_sample.json`).
 - Untested on a phone: everything above (first build, images, the dialogs, the Wi-Fi rule), and the 2,000 or so image downloads after an import.
 - Not built: a foreground service for the first build (it runs while the app is open and resumes where it stopped), candidate list, scanned-artwork detection, recognition fallback, detailed file reader, Collection on the phone.
+
+## 8. Filters on the phone (proposal, 21/12/2026, `[CONFIRM]` throughout, nothing built)
+
+The phone has no list of cards today: it only shows the sheet of a scanned card. Filters therefore need a screen first:
+a **"Wanted" list**, the lines of the imported OuicheList with name, image, copies still needed, condition, rarity,
+edition and price. Its use is in a shop: "what can I look for here, and what does it cost".
+
+One filter panel, all criteria combined with AND. No pages, no main and right pane flags (Desktop only).
+
+| Order | Filter | Source | Notes |
+| --- | --- | --- | --- |
+| 1 | Name (substring, the two chosen languages) | card names in the index | same text rule as the Desktop: case-insensitive, not accent-insensitive |
+| 1 | Missing / Upgrade | OuicheList section | |
+| 2 | Set (prefix such as `LOB`) | `card_set` rows | "the card exists in this set", not "this edition is required" |
+| 2 | Maximum Cardmarket price, and sort by price | `cardmarket_price` | a price of 0 means not sold: left out by a maximum, sorted last |
+| 3 | Monster / Spell / Trap | `type`, `frameType` facts | |
+| 3 | Rarity wanted | OuicheList line | the line's requirement, not the card's `rarity_codes` |
+| 4 | Deck or Collection of origin | detailed file, when imported | |
+| 5 | Attribute, monster type, level, archetype | facts | only if missed after use |
+
+Not proposed: ATK, DEF, scale, link markers, effect text, pass code, Konami ID, word count, Genesys points, year.
+
+Delivery order if built: the list alone, then 1, then 2, then the rest. Facts that are not held in memory (type,
+attribute, level, archetype) are read when the list is opened, never while scanning. The matching logic is pure Kotlin
+with checks in `tools/display_test`.

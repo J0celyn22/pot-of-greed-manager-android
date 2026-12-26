@@ -35,7 +35,7 @@ data class ArtworkChoice(val trackId: Int, val number: Int)
  * (the last identified card, kept until another one is identified). selectedTrackId = a card the user tapped (kept while its track
  * lives). selectedEntryIndex = the wanted line chosen with the arrows or the swipe (null: the first line).
  * shownTrackId = the track of the card the sheet shows (kept after it left the view). guesses = the artwork matcher's result by track id;
- * artworkChoice = the artwork the user tapped (`[S4-125]`).
+ * artworkChoice = the artwork the user tapped (`[S4-132]`).
  */
 data class SessionState(
     val currentTrackId: Int? = null,

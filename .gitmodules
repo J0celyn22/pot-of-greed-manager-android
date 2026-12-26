@@ -1,0 +1,3 @@
+[submodule "Database/printcode_manual"]
+	path = Database/printcode_manual
+	url = https://github.com/J0celyn22/pot-of-greed-manager-printcodes.git

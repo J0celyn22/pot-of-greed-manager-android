@@ -108,7 +108,7 @@ private class Track(val id: Int, var card: DetectedCard, nowMillis: Long) {
  * (CardFingerprint, from the image only, nothing from the phone's motion) and follows that card: a different card at the same place is a new track (identified
  * again), the same card moved to the next slot of a binder keeps its track. An identification with a low score is read again, the best reading kept. When one card
  * shows a sign of change (replaced, moved to another slot, or looking less like itself while another card has the same label), ALL identified cards are read again
- * (`[S4-126]`).
+ * (`[S4-133]`).
  */
 class ScanEngine(
     private val pipeline: CardPipeline,

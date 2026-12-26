@@ -1,7 +1,7 @@
 package io.github.j0celyn22.potofgreedmanager.display
 
 /**
- * The Cardmarket price of a card for the sheet (`[S4-127]`). A price of 0 means that the card is not sold on Cardmarket at the moment: it is shown as
+ * The Cardmarket price of a card for the sheet (`[S4-134]`). A price of 0 means that the card is not sold on Cardmarket at the moment: it is shown as
  * "0" (never hidden) and greyed, `isZero`. Anything that is not a number is no price. Pure Kotlin.
  */
 class CardPrice(val amount: String, val isZero: Boolean) {

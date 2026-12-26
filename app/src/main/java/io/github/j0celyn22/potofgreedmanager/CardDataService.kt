@@ -20,6 +20,7 @@ import io.github.j0celyn22.potofgreedmanager.carddata.source.HttpUrlConnectionSo
 import io.github.j0celyn22.potofgreedmanager.carddata.source.ImagePlan
 import io.github.j0celyn22.potofgreedmanager.carddata.source.IndexCatalog
 import io.github.j0celyn22.potofgreedmanager.carddata.source.IndexCodeResolver
+import io.github.j0celyn22.potofgreedmanager.carddata.source.ManualPrintCodes
 import io.github.j0celyn22.potofgreedmanager.carddata.source.NegativeCache
 import io.github.j0celyn22.potofgreedmanager.carddata.source.RequestPacer
 import io.github.j0celyn22.potofgreedmanager.carddata.source.SqlCardStore
@@ -148,7 +149,11 @@ class CardDataService(private val context: Context) {
     /** Resolves print codes and image ids of the compact file to pass codes; null until the index is loaded. */
     fun resolver(): CodeResolver? {
         val current = index ?: return null
-        return IndexCodeResolver(current, lazy { store().loadPrintCodeTable() })
+        return IndexCodeResolver(current, lazy {
+            val table = store().loadPrintCodeTable()
+            ManualPrintCodes.addTo(table, files.manualPrintCodes)
+            table
+        })
     }
 
     fun lastUpdateText(): String {

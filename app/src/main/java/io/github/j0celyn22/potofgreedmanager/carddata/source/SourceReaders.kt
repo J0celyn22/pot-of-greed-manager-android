@@ -222,7 +222,14 @@ object CardInfoReader {
             while (source.hasNext()) {
                 when (source.nextName()) {
                     "set_code" -> if (isTextOrNumber(source.peek())) setCodes.add(source.nextString()) else source.skipValue()
-                    "set_rarity_code" -> if (isTextOrNumber(source.peek())) rarityCodes.add(source.nextString()) else source.skipValue()
+                    "set_rarity_code" -> if (isTextOrNumber(source.peek())) {
+                        val rarityCode = source.nextString()
+                        if (rarityCode.isNotBlank()) {
+                            rarityCodes.add(rarityCode)
+                        }
+                    } else {
+                        source.skipValue()
+                    }
                     else -> source.skipValue()
                 }
             }

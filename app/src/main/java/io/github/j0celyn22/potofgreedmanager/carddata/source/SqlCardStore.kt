@@ -119,7 +119,7 @@ class SqlCardStore(private val sql: SqlExecutor, private val clock: () -> Long =
         val konamis = sql.query(CardStoreSql.SELECT_KONAMI).map { KonamiRow((it[0] as Long).toInt(), (it[1] as Long).toString(), (it[2] as Long).toInt()) }
         val names = sql.query(CardStoreSql.SELECT_NAMES).map { NameRow((it[0] as Long).toString(), it[1] as String, it[2] as String) }
         val sets = sql.query(CardStoreSql.SELECT_SETS).map { SetRow((it[0] as Long).toString(), it[1] as String) }
-        // Only the price is read, one value per card, so that the display needs no query (`[S4-127]`).
+        // Only the price is read, one value per card, so that the display needs no query (`[S4-134]`).
         val prices = sql.query(CardStoreSql.SELECT_FACTS_OF_KEY, FactKeys.CARDMARKET_PRICE).map { FactRow((it[0] as Long).toString(), it[1] as String, it[2] as String) }
         return IndexRows(languages, cards, artworks, konamis, names, sets, prices).toIndex()
     }

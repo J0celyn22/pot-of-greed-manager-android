@@ -312,7 +312,7 @@ fun main() {
             "T12 a skipped frame still reports the identified card (calm=${skipped?.calm})")
         check(rig.engine.classifierCalls == 1 && (last.tracks.firstOrNull()?.id ?: last.let { firstId }) == firstId, "T12 same track, classified once in 30 s (calls=${rig.engine.classifierCalls})")
     }
-    // T18 (`[S4-125]`): an identified card in a calm scene is cropped again on request: new crops, no detector run, no classifier call
+    // T18 (`[S4-132]`): an identified card in a calm scene is cropped again on request: new crops, no detector run, no classifier call
     run {
         val rig = Rig(adaptive = true)
         rig.boxes = listOf(centerBox)
@@ -343,7 +343,7 @@ fun main() {
         val dropped = rig.step().tracks.firstOrNull()
         check(dropped?.identification?.accepted == true, "T18 the track keeps its identification")
     }
-    // T23 (`[S4-126]`): the card is swapped in place: the track does not keep the old identity, the new card is identified
+    // T23 (`[S4-133]`): the card is swapped in place: the track does not keep the old identity, the new card is identified
     run {
         val rig = Rig(adaptive = true)
         rig.boxes = listOf(centerBox)
@@ -405,7 +405,7 @@ fun main() {
         repeat(40) { high.step() }
         check(high.engine.classifierCalls == 1, "T26 high score: read once (${high.engine.classifierCalls})")
     }
-    // T27 (`[S4-126]`): one card is replaced where another stood: ALL identified cards are read again and start their artwork evidence over (revision)
+    // T27 (`[S4-133]`): one card is replaced where another stood: ALL identified cards are read again and start their artwork evidence over (revision)
     run {
         val rig = Rig(adaptive = true)
         rig.boxes = listOf(Box640(200f, 320f), Box640(430f, 320f), Box640(660f, 320f))

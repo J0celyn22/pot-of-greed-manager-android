@@ -25,6 +25,8 @@ class CardDataConfig(
     val maximumConsecutiveRetries: Int = 5,
     /** Set files saved per transaction (one commit per batch, not per file). */
     val setFileBatch: Int = 50,
+    /** ZIP of the manual print code files (`[S4-147]`), the last commit of their repository. */
+    val manualPrintCodesUrl: String = "https://codeload.github.com/J0celyn22/pot-of-greed-manager-printcodes/zip/HEAD",
 ) {
     fun versionUrl() = "$ygoprodeckApi/checkDBVer.php"
     fun cardInfoUrl() = "$ygoprodeckApi/cardinfo.php?misc=yes"
@@ -40,6 +42,7 @@ class CardDataConfig(
 class CardDataFiles(private val root: File) {
     val cardInfo = File(root, "source/cardinfo.json")
     val setList = File(root, "source/printcode/_sets.txt")
+    val manualPrintCodes = File(root, "printcode_manual")
     private val temporary = File(root, "tmp")
 
     fun overlay(name: String) = File(root, "source/overlay_$name.json")
@@ -85,8 +88,8 @@ class UpdateReport {
     }
 }
 
-/** Version of the set of facts kept per card: 1 = before `[S4-127]`, 2 = with `cardmarket_price` and `rarity_codes`. Raise it to rebuild from the held cardinfo.json. */
-private const val FACTS_FORMAT = "2"
+/** Version of the set of facts kept per card: 1 = before `[S4-127]`, 2 = with `cardmarket_price` and `rarity_codes`, 3 = English names from cardinfo, no empty rarity code (`[S4-144]`). Raise it to rebuild from the held cardinfo.json. */
+private const val FACTS_FORMAT = "3"
 
 /**
  * One update run of the card data (docs/spec/mobile-card-database.md, sections 3 and 8). Steps are independent: a failure in one never cancels the
@@ -171,6 +174,13 @@ class CardDataUpdater(
         }
         if (remoteRevision != null && plan.newRevision != null && setsComplete && !report.aborted) {
             store.setMeta(revisionKey, plan.newRevision.toString())
+        }
+
+        // ── Manual print code files (`[S4-147]`): downloaded only when none is held ──
+        if (!ManualPrintCodes.isHeld(files.manualPrintCodes) && !isCancelled()) {
+            if (downloadManualPrintCodes(report)) {
+                changed = true
+            }
         }
 
         // ── Build, save, hand over ─────────────────────────────────────────────
@@ -419,6 +429,27 @@ class CardDataUpdater(
         return complete
     }
 
+    private fun downloadManualPrintCodes(report: UpdateReport): Boolean {
+        progress("Downloading the manual print codes")
+        val archive = files.temporaryFile("printcodes.zip")
+        pacer.acquire()
+        val response = http.fetch(config.manualPrintCodesUrl, archive)
+        if (DownloadPolicy.classify(response.status) != DownloadOutcome.SUCCESS) {
+            report.note("manual print codes not downloaded (status ${response.status})")
+            archive.delete()
+            return false
+        }
+        return try {
+            ManualPrintCodes.install(archive, files.temporaryFile("printcode_manual"), files.manualPrintCodes)
+            true
+        } catch (error: Exception) {
+            report.note("manual print codes refused: ${error.message}")
+            false
+        } finally {
+            archive.delete()
+        }
+    }
+
     // ── Build ────────────────────────────────────────────────────────────────
 
     private fun buildAndSave(parsed: CardInfoResult?, version: CardInfoVersion?, report: UpdateReport): BuildResult? {
@@ -435,7 +466,7 @@ class CardDataUpdater(
                 }
             }
         }
-        val result = CardIndexBuilder.build(cards, nameIndexes, config.languages, store.loadPrintCodeTable(), store.konamiAnswers().mapValues { it.value })
+        val result = CardIndexBuilder.build(cards, nameIndexes, config.languages, loadPrintCodes(report), store.konamiAnswers().mapValues { it.value })
         store.inTransaction {
             store.saveIndex(result, cards.cards)
             if (version != null) {
@@ -449,6 +480,12 @@ class CardDataUpdater(
         report.buildReport = result.report
         onIndex(result.index)
         return result
+    }
+
+    private fun loadPrintCodes(report: UpdateReport): PrintCodeTable {
+        val table = store.loadPrintCodeTable()
+        ManualPrintCodes.addTo(table, files.manualPrintCodes) { report.note(it) }
+        return table
     }
 
     private fun askKonamiIds(ids: List<Int>, negatives: NegativeCache, epoch: String, report: UpdateReport): Int {
